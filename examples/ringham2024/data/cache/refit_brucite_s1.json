@@ -1,0 +1,95 @@
+{
+ "params": {
+  "omega_c_aragonite": 29.0,
+  "log_kp_aragonite": -19.176265446049104,
+  "n_p": 2.0,
+  "log_kp_brucite": -21.063434830978927,
+  "omega_c_brucite": 3.0,
+  "log_loss_aquaria": 1.5303947050936475,
+  "log_loss_tank": 1.272231120061772,
+  "log_ksp_brucite": 0.0,
+  "log_loss_brucite": null
+ },
+ "fitted": [
+  "log_kp_aragonite",
+  "log_kp_brucite",
+  "log_loss_tank"
+ ],
+ "fixed": {
+  "omega_c_aragonite": 29.0,
+  "n_p": 2.0,
+  "omega_c_brucite": 3.0,
+  "log_loss_aquaria": 1.5303947050936475,
+  "log_ksp_brucite": 0.0,
+  "log_loss_brucite": null
+ },
+ "sd": {
+  "log_kp_aragonite": 0.14051621857965554,
+  "log_kp_brucite": 0.9752593234241541,
+  "log_loss_tank": 0.20102085674698125
+ },
+ "correlation": [
+  [
+   1.0,
+   0.151,
+   0.686
+  ],
+  [
+   0.151,
+   1.0,
+   0.763
+  ],
+  [
+   0.686,
+   0.763,
+   1.0
+  ]
+ ],
+ "gas_exchange_aquaria": {
+  "k_w_cm_h": 37.9,
+  "room_co2_ppm": 421.0
+ },
+ "cost": 940.1891103193152,
+ "seconds": 139.23058795928955,
+ "status": 3,
+ "residuals_scaled": {
+  "aquarium 10.0: alk at 1.00 d": 8.68120054346507,
+  "aquarium 10.0: ph at 1.00 d": -13.88660452816378,
+  "aquarium 10.1: alk at 1.00 d": -4.854986975190786,
+  "aquarium 10.1: ph at 1.00 d": -8.023038249524603,
+  "aquarium 10.2: alk at 1.00 d": 5.57227213753796,
+  "aquarium 10.2: ph at 1.00 d": -20.06356710966447,
+  "tank 10.3: alk at 3.08 d": -12.618027395860167,
+  "tank 10.3: alk at 4.04 d": -7.888321136784543,
+  "tank 10.3: alk at 5.00 d": -3.0412309819604615,
+  "tank 10.3: alk at 6.00 d": 0.4050561930708909,
+  "tank 10.3: alk at 7.04 d": 2.3133155770693747,
+  "tank 10.3: alk at 11.04 d": 20.43403976384734,
+  "tank 10.3: ph at 3.08 d": -8.486346082493625,
+  "tank 10.3: ph at 4.04 d": -7.02474488257355,
+  "tank 10.3: ph at 5.00 d": -5.58425298692697,
+  "tank 10.3: ph at 6.00 d": -4.188319518565642,
+  "tank 10.3: ph at 7.04 d": -3.0961758177377163,
+  "tank 10.3: ph at 11.04 d": 0.8543042834077497,
+  "tank 10.3: dic at 11.04 d": -13.929812780274654
+ },
+ "held_back_residuals_scaled": {
+  "aquarium 9.3: alk at 0.07 d": 0.029286695421023978,
+  "aquarium 9.3: ph at 0.07 d": -0.7608873119991699,
+  "aquarium 9.3: alk at 0.99 d": 0.18559636824338668,
+  "aquarium 9.3: ph at 0.99 d": 0.8057868005458957,
+  "aquarium 9.5: alk at 0.08 d": -0.010640038095334602,
+  "aquarium 9.5: ph at 0.08 d": -1.5946040904788106,
+  "aquarium 9.5: alk at 1.02 d": 0.4669767230003572,
+  "aquarium 9.5: ph at 1.02 d": -5.9830143664359525,
+  "aquarium 9.7: alk at 0.08 d": -0.008479530352178698,
+  "aquarium 9.7: ph at 0.08 d": -1.0470935174770801,
+  "aquarium 9.7: alk at 1.02 d": 1.2969450906410658,
+  "aquarium 9.7: ph at 1.02 d": 2.813728197303682,
+  "aquarium 9.9: alk at 0.02 d": -1.9812141047912974,
+  "aquarium 9.9: ph at 0.02 d": -0.9195148793905616,
+  "aquarium 9.9: alk at 1.14 d": -126.6837914957492,
+  "aquarium 9.9: ph at 1.14 d": -10.193644393987782
+ },
+ "start": 1
+}

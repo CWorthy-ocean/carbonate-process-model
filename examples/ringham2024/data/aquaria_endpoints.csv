@@ -1,0 +1,5 @@
+experiment,days,ph_initial,ta_initial,dic_initial,ph_peak,ta_peak,omega_peak,ph_final,ta_final,dic_final,omega_final,precipitated
+10.0,1,8.04,2531,2287,9.91,,30.2,8.96,1702,992,6.5,yes
+10.1,1,8.04,2531,2287,10.23,,30.9,8.72,1835,1244,5.7,yes
+10.2,1,8.04,2531,2287,10.32,,32.4,9.46,1537,671,7.0,yes
+10.3,16,7.95,2250,2067,10.20,4608,38.9,7.99,2202,2003,2.2,yes

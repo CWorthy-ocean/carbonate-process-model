@@ -1,0 +1,46 @@
+!    -*- f90 -*-
+! f2py signature file for kei_CO2.f90's co2calc_row, scoped to that one
+! routine (talk_row/drtsafe_row stay Fortran-internal). Two things are
+! hardcoded here rather than left symbolic, both to work around f2py
+! limitations without changing reference_fortran/kei_CO2.f90 for f2py:
+!
+! - Array dimensions are literal `1` instead of `imt`/`jmt`: f2py's
+!   generated C wrapper cannot resolve module PARAMETER-valued array
+!   dimensions ('imt'/'jmt' undeclared in generated *module.c). imt=jmt=1
+!   is kei_CO2.f90's actual compile-time value, so this loses no generality.
+! - `real(kind=4)`/`logical(kind=4)` instead of kei_CO2.f90's own
+!   `dbl_kind`/`log_kind` aliases (which are both 4 on this platform) --
+!   this file doesn't need those aliases in scope to state a concrete type.
+
+python module _kei_co2_ext ! in
+    interface  ! in :_kei_co2_ext
+        module kei_co2 ! in :_kei_co2_ext:kei_CO2.f90
+            ! k1/k2 are module-level `Save`d arrays that co2calc_row
+            ! populates as a side effect of its constant block (see
+            ! kei_CO2.f90's DIMENSION(imt) declarations). Exposing them
+            ! here lets KeiCO2FortranSolver read the same equilibrium
+            ! constants the Fortran itself just used, to compute [CO3--]
+            ! without reimplementing any chemistry in Python.
+            real(kind=4) dimension(1) :: k1
+            real(kind=4) dimension(1) :: k2
+            subroutine co2calc_row(mask,t,s,dic_in,ta_in,pt_in,sit_in,phlo,phhi,ph,xco2_in,atmpres,co2star,dco2star,pco2surf,dpco2) ! in :_kei_co2_ext:kei_CO2.f90:kei_co2
+                logical(kind=4) dimension(1),intent(in) :: mask
+                real(kind=4) dimension(1),intent(in) :: t
+                real(kind=4) dimension(1),intent(in) :: s
+                real(kind=4) dimension(1),intent(in) :: dic_in
+                real(kind=4) dimension(1),intent(in) :: ta_in
+                real(kind=4) dimension(1),intent(in) :: pt_in
+                real(kind=4) dimension(1),intent(in) :: sit_in
+                real(kind=4) dimension(1),intent(in) :: phlo
+                real(kind=4) dimension(1),intent(in) :: phhi
+                real(kind=4) dimension(1),intent(out) :: ph
+                real(kind=4) dimension(1),intent(in) :: xco2_in
+                real(kind=4) dimension(1),intent(in) :: atmpres
+                real(kind=4) dimension(1),intent(out) :: co2star
+                real(kind=4) dimension(1),intent(out) :: dco2star
+                real(kind=4) dimension(1),intent(out) :: pco2surf
+                real(kind=4) dimension(1),intent(out) :: dpco2
+            end subroutine co2calc_row
+        end module kei_co2
+    end interface
+end python module _kei_co2_ext

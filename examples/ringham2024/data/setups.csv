@@ -1,0 +1,20 @@
+experiment,kind,surface,dose_ta,depth_m,sal,atm_co2,in_csv,source
+8.5 S,tank,still,409,1.34,28.7,421,yes,Table S1; depth = 6185 L / 4.6 m2 (main text)
+8.5 FA,tank,forced air,462,1.34,30.2,426,yes,Table S1; anomalous nTA/nDIC rise after day 34 (supplement S4)
+8.5 FA B,tank,forced air + bubbles,375,1.34,30.4,,yes,Table S1
+8.7 S,tank,still,626,1.34,26.8,421,yes,Table S1; control not cross-pumped (supplement S4)
+9.5 FA B,tank,forced air + bubbles,1406,1.34,26.9,,yes,Table S1
+10.3 S,tank,still,3305,1.34,28.4,418,yes,Table S1; dose ramped over ~6 h; DIC bottles precipitated
+Control,aquarium,bubbled,0,0.15,32,,yes,Table S2; depth = 15 L / 0.1 m2 (main text)
+8.3,aquarium,bubbled,187,0.15,31,,yes,Table S2
+8.5,aquarium,bubbled,331,0.15,31,,yes,Table S2
+8.5 still,aquarium,still,362,0.15,31,,yes,Table S2
+8.7,aquarium,bubbled,543,0.15,31,,yes,Table S2
+9.3,aquarium,bubbled,1409,0.15,31,,yes,Table S2
+9.5,aquarium,bubbled,1679,0.15,31,,yes,Table S2
+9.7,aquarium,bubbled,2037,0.15,31,,yes,Table S2
+9.9,aquarium,bubbled,2216,0.15,31,,yes,Table S2
+10.0,aquarium,bubbled,2276,0.15,31,,no,Table S2 endpoints only
+10.1,aquarium,bubbled,2504,0.15,31,,no,Table S2 endpoints only
+10.2,aquarium,bubbled,2796,0.15,31,,no,Table S2 endpoints only
+10.3,aquarium,bubbled,3829,0.15,31,,no,Table S2 endpoints only; duration 16 d (Table 2) or 164 h (Table S2)

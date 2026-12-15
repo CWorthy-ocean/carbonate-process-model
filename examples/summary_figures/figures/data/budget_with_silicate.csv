@@ -1,0 +1,65 @@
+backend,reagent,field,mode,budget
+KeiCO2Python,NaOH,omega_aragonite,tracked,585.6396914096065
+KeiCO2Python,NaOH,omega_aragonite,alk_only,585.6396914096065
+KeiCO2Python,NaOH,omega_brucite,tracked,1611.0796129278924
+KeiCO2Python,NaOH,omega_brucite,alk_only,1611.0796129278924
+KeiCO2Python,"Lime, Ca(OH)$_2$",omega_aragonite,tracked,563.3693000403614
+KeiCO2Python,"Lime, Ca(OH)$_2$",omega_aragonite,alk_only,585.6396914096065
+KeiCO2Python,"Lime, Ca(OH)$_2$",omega_brucite,tracked,1611.0796129278924
+KeiCO2Python,"Lime, Ca(OH)$_2$",omega_brucite,alk_only,1611.0796129278924
+KeiCO2Python,"Brucite, Mg(OH)$_2$",omega_aragonite,tracked,585.6396914096065
+KeiCO2Python,"Brucite, Mg(OH)$_2$",omega_aragonite,alk_only,585.6396914096065
+KeiCO2Python,"Brucite, Mg(OH)$_2$",omega_brucite,tracked,1606.7631457569605
+KeiCO2Python,"Brucite, Mg(OH)$_2$",omega_brucite,alk_only,1611.0796129278924
+KeiCO2Python,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,tracked,608.7336910863826
+KeiCO2Python,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,alk_only,608.7336910863826
+KeiCO2Python,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,tracked,1831.5485508607803
+KeiCO2Python,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,alk_only,1838.2176527436156
+PyCO2SYS,NaOH,omega_aragonite,tracked,585.5140249534569
+PyCO2SYS,NaOH,omega_aragonite,alk_only,585.5140249534569
+PyCO2SYS,NaOH,omega_brucite,tracked,1613.9047003594694
+PyCO2SYS,NaOH,omega_brucite,alk_only,1613.9047003594694
+PyCO2SYS,"Lime, Ca(OH)$_2$",omega_aragonite,tracked,563.2535698090551
+PyCO2SYS,"Lime, Ca(OH)$_2$",omega_aragonite,alk_only,585.5140249534569
+PyCO2SYS,"Lime, Ca(OH)$_2$",omega_brucite,tracked,1613.9047003594694
+PyCO2SYS,"Lime, Ca(OH)$_2$",omega_brucite,alk_only,1613.9047003594694
+PyCO2SYS,"Brucite, Mg(OH)$_2$",omega_aragonite,tracked,585.5140249534569
+PyCO2SYS,"Brucite, Mg(OH)$_2$",omega_aragonite,alk_only,585.5140249534569
+PyCO2SYS,"Brucite, Mg(OH)$_2$",omega_brucite,tracked,1609.6036651045777
+PyCO2SYS,"Brucite, Mg(OH)$_2$",omega_brucite,alk_only,1613.9047003594694
+PyCO2SYS,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,tracked,608.3956605454183
+PyCO2SYS,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,alk_only,608.3956605454183
+PyCO2SYS,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,tracked,1834.7178062411465
+PyCO2SYS,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,alk_only,1841.3843338572644
+PHREEQC,NaOH,omega_aragonite,tracked,605.7146392305916
+PHREEQC,NaOH,omega_aragonite,alk_only,605.7036528146011
+PHREEQC,NaOH,omega_brucite,tracked,1598.3779777125635
+PHREEQC,NaOH,omega_brucite,alk_only,1598.1550501149798
+PHREEQC,"Lime, Ca(OH)$_2$",omega_aragonite,tracked,582.8354114837103
+PHREEQC,"Lime, Ca(OH)$_2$",omega_aragonite,alk_only,605.7036538220815
+PHREEQC,"Lime, Ca(OH)$_2$",omega_brucite,tracked,1599.303869092319
+PHREEQC,"Lime, Ca(OH)$_2$",omega_brucite,alk_only,1598.155050082521
+PHREEQC,"Brucite, Mg(OH)$_2$",omega_aragonite,tracked,605.513506240153
+PHREEQC,"Brucite, Mg(OH)$_2$",omega_aragonite,alk_only,605.7036580182796
+PHREEQC,"Brucite, Mg(OH)$_2$",omega_brucite,tracked,1593.9014255669863
+PHREEQC,"Brucite, Mg(OH)$_2$",omega_brucite,alk_only,1598.1550500663664
+PHREEQC,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,tracked,635.7073088372364
+PHREEQC,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,alk_only,636.0050916832791
+PHREEQC,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,tracked,1846.5796146546713
+PHREEQC,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,alk_only,1854.5222022244006
+Pytzer,NaOH,omega_aragonite,tracked,583.450527442968
+Pytzer,NaOH,omega_aragonite,alk_only,583.4389883703554
+Pytzer,NaOH,omega_brucite,tracked,1606.7305136339626
+Pytzer,NaOH,omega_brucite,alk_only,1606.5980107376117
+Pytzer,"Lime, Ca(OH)$_2$",omega_aragonite,tracked,561.4361792941577
+Pytzer,"Lime, Ca(OH)$_2$",omega_aragonite,alk_only,583.4389883703554
+Pytzer,"Lime, Ca(OH)$_2$",omega_brucite,tracked,1610.3782405273575
+Pytzer,"Lime, Ca(OH)$_2$",omega_brucite,alk_only,1606.5980107376117
+Pytzer,"Brucite, Mg(OH)$_2$",omega_aragonite,tracked,583.2684861546934
+Pytzer,"Brucite, Mg(OH)$_2$",omega_aragonite,alk_only,583.4389883703554
+Pytzer,"Brucite, Mg(OH)$_2$",omega_brucite,tracked,1601.9117237009248
+Pytzer,"Brucite, Mg(OH)$_2$",omega_brucite,alk_only,1606.5980107376117
+Pytzer,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,tracked,
+Pytzer,"Forsterite, Mg$_2$SiO$_4$",omega_aragonite,alk_only,
+Pytzer,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,tracked,
+Pytzer,"Forsterite, Mg$_2$SiO$_4$",omega_brucite,alk_only,

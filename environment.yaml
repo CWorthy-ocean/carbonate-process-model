@@ -1,0 +1,15 @@
+name: cpm
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  - pip
+  - meson
+  - ninja
+  - fortran-compiler
+  - charset-normalizer
+  - pip:
+      - -e ".[test,viz,notebooks,pytzer]"
+variables:
+  PYTHONNOUSERSITE: "1"
