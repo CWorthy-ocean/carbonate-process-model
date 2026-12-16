@@ -28,7 +28,7 @@ from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.column import CarbonateColumnModel
 from carbonate_process_model.coupling import KG_PER_M3, ParticlePopulation, SizeDistribution, SizeResolvedParticles
 from carbonate_process_model.gas_transfer import DEFAULT_GAS_TRANSFER, GAS_TRANSFER_MODELS, piston_velocity
-from carbonate_process_model.particles import default_params
+from carbonate_process_model.particles import Params
 from carbonate_process_model.viz import History, render_column_movie
 from carbonate_process_model.viz.column_view import DOT_DECADES
 
@@ -76,7 +76,7 @@ def run(s=SCENARIO, doses=DOSES):
 def write_card(ds, s=SCENARIO, doses=DOSES):
     """Write the document that goes with the movie, from the values this run used."""
     h = History.from_dataset(ds)
-    p = default_params()
+    p = Params()
     gas = GAS_TRANSFER_MODELS[s["gas_transfer"]]
     b = BRUCITE.law()
     dz = h.dz
@@ -90,8 +90,8 @@ def write_card(ds, s=SCENARIO, doses=DOSES):
     k_w = piston_velocity(s["wind"], s["temp"], s["sal"], piston_model=s["gas_transfer"])  # m/s
     rough = b.roughness
     shrink = 0.00827 * rough  # um/day at pH 8.1, 15 degC (rate x molar volume)
-    dose_lines = "".join(f"\n- day {d:g}: {m:g} mol/m³ into layer {l} ({m * dz[l]:g} mol/m² of column)"
-                         for d, l, m in doses)
+    dose_lines = "".join(f"\n- day {d:g}: {m:g} mol/m³ into layer {layer} ({m * dz[layer]:g} mol/m² of column)"
+                         for d, layer, m in doses)
     text = f"""# Example: brucite slurry doses in a water column
 
 **This is an example of what the model can show, not a validated prediction or a test of it.**

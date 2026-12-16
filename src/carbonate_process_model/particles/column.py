@@ -41,8 +41,7 @@ from . import constants as C
 from .errors import ParticleError
 from .seawater import fluid_from_ts
 from .solver import advance_column, alloc_state, alloc_tendency, init_bins
-from .spectrum import update_spectrum_from_nm
-from .types import Bins, Budget, Grid, Params, State, Tendency, alloc_budget, build_vertical_grid
+from .types import Bins, Budget, Grid, Params, State, Tendency, alloc_budget
 
 # A layer holding no more than this many mol/m^3 of a mineral counts as free
 # of it for the induction-time law (about kinetics' 1e-15 mol/kg).
@@ -99,11 +98,8 @@ class ParticleStepResult:
     export: {mineral: mol/m^2} sunk out of the bottom of the column.
     diagnostics: {mineral: {...}} with, per layer: dissolved_mol (net of
         growth), nucleated_mol (including seeded) and clipped_mol [mol/m^3];
-        dissolved_N and nucleated_N [#/m^3]; seeded_mol and seeded_N, what the
-        induction law added at the start of the step; progress, the
-        induction progress after the step; omega and drdt [um/s], the values
-        used. Per column: export_N [#/m^2], n_substeps, and fit_failures
-        (cells whose spectrum fit failed at the end of the step).
+        seeded_mol and seeded_N [#/m^3], what the induction law added at the
+        start of the step; omega, the saturation used. Per column: n_substeps.
     """
 
     solute_change: dict
@@ -121,7 +117,7 @@ class ParticleColumn:
     params (a Params, default Params()) sets the physics the minerals share:
     the settling prefactor cw, turbulence, fragmentation and aggregation.
     Each Mineral overrides the particle fields (density, mass law, molar
-    volume, nucleation); its rate law replaces k_diss. The water's density,
+    volume, nucleation); its rate law sets growth and dissolution. The water's density,
     viscosity and temperature come from the chemistry's temp_c and salt at
     each step.
     """
@@ -140,7 +136,6 @@ class ParticleColumn:
         self.grid = Grid()
         self.grid.n_layers = dz.size
         self.grid.dz = dz.copy()
-        build_vertical_grid(self.grid)
 
         self.bins = Bins()
         init_bins(self.bins, r_min, r_max, n_bins)
@@ -178,7 +173,6 @@ class ParticleColumn:
         p.rho_p = mineral.rho_si
         p.cm = mineral.cm
         p.alpha = 3.0
-        p.vm = mineral.molar_volume
         # The induction law seeds in step(); the engine's continuous rate is off.
         p.J0_nuc = 0.0 if mineral.nucleation.induction else mineral.nucleation.J0
         p.nuc_law = mineral.nucleation.law
@@ -228,15 +222,12 @@ class ParticleColumn:
         return {m.name: state.M[i].sum(axis=1) / m.molar_mass
                 for i, m in enumerate(self.minerals)}
 
-    def add_particles(self, state, mineral, layer, moles, *, median_radius=None, gsd=None,
-                      number=None):
+    def add_particles(self, state, mineral, layer, moles, *, median_radius, gsd):
         """Add `moles` mol/m^3 of solid `mineral` to `layer`.
 
-        Give the size distribution either as a lognormal in radius (by number:
-        `median_radius` [um] and geometric standard deviation `gsd` >= 1; gsd = 1
-        puts every particle at median_radius) or as `number`, the relative
-        number of particles per bin, placed at bin-centre sizes. The result is
-        scaled so the added mass is exactly `moles`. Mass of the lognormal that
+        The sizes are a lognormal in radius, by number: `median_radius` [um] and
+        geometric standard deviation `gsd` >= 1 (gsd = 1 puts every particle at
+        median_radius). The result is scaled so the added mass is exactly `moles`. Mass of the lognormal that
         falls outside [r_min, r_max] is folded into the end bins (keeping their
         mean particle size); a warning is issued if it exceeds 1%.
 
@@ -252,19 +243,7 @@ class ParticleColumn:
             return np.zeros(self.n_bins), np.zeros(self.n_bins)
         mass = moles * m.molar_mass  # g/m^3
         cm = m.cm
-        if number is not None:
-            if median_radius is not None or gsd is not None:
-                raise ValueError("give either number or (median_radius, gsd), not both")
-            w = np.asarray(number, dtype=np.float64)
-            if (w.shape != (self.n_bins,) or not np.all(np.isfinite(w)) or np.any(w < 0.0)
-                    or not np.any(w > 0.0)):
-                raise ValueError(f"number must be (n_bins,) = ({self.n_bins},), finite, >= 0, "
-                                 "not all zero")
-            m_each = cm * self.bins.r ** 3
-        else:
-            if median_radius is None or gsd is None:
-                raise ValueError("give median_radius and gsd (or number)")
-            w, m_each = self._lognormal(cm, float(median_radius), float(gsd), m.name)
+        w, m_each = self._lognormal(cm, float(median_radius), float(gsd), m.name)
         M_add = w * m_each
         M_add *= mass / M_add.sum()
         N_add = np.where(w > 0.0, M_add / np.where(m_each > 0.0, m_each, 1.0), 0.0)
@@ -415,8 +394,7 @@ class ParticleColumn:
                 advance_column(p, self.grid, self.bins, ss, tend, budget, float(dt),
                                omegas[i], drdt, fluid)
             except ParticleError as e:
-                raise ParticleError(e.code, f"{m.name}: {e.detail}") from e
-            update_spectrum_from_nm(p, self.bins, ss)
+                raise ParticleError(f"{m.name}: {e}") from e
             new_N[i] = ss.N
             new_M[i] = ss.M
 
@@ -435,16 +413,10 @@ class ParticleColumn:
                 "dissolved_mol": dissolved,
                 "nucleated_mol": nucleated,
                 "clipped_mol": clipped,
-                "dissolved_N": budget.dissolved_N.copy(),
-                "nucleated_N": budget.nucleated_N + seed_N[i],
                 "seeded_mol": seeded,
                 "seeded_N": seed_N[i].copy(),
-                "progress": progress[i].copy(),
-                "export_N": budget.export_N,
                 "omega": omegas[i].copy(),
-                "drdt": np.broadcast_to(drdt, (nl,)).copy(),
                 "n_substeps": budget.n_substeps,
-                "fit_failures": int(np.count_nonzero(ss.fit_failed)),
             }
         state.N[...] = new_N
         state.M[...] = new_M

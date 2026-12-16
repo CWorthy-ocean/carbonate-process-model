@@ -116,6 +116,7 @@ dissolves again and feeds it. The aragonite sinks out.
   one size in one layer (red brucite, yellow aragonite); its area grows with the log of the amount. The dashed line is the base
   of the mixed layer.
 - **Right:** particulate mineral per layer (log scale; amounts below 0.01 mmol/m³ are off the plot).
+  Under it, the total of each mineral that has sunk out of the bottom of the column so far.
 - **Bottom:** change in the whole column's alkalinity (line) and the NaOH doses (bars), both mol/m²;
   each mol of NaOH adds 1 mol of alkalinity.
 - **Wide, faint lines** (left): the profiles before any dose.

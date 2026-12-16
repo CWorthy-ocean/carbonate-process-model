@@ -12,11 +12,14 @@ right, then the alkalinity panel below.
      (DOT_DECADES below the run's largest to the largest), colour by mineral;
   3. particulate mineral per layer (mmol/m^3), one line per mineral;
      Panels 1 and 3 keep the first frame's profiles as wide, faint lines;
+     under it, if recorded: the total of each mineral that has sunk out of the
+     bottom so far (mol/m^2), on a scale of the most solid the run ever held;
   4. on top, if recorded: the cumulative CO2 uptake (mmol/m^2);
   5. below: the change in the column's ALK since the start (mol/m^2), with each
      dose as a bar (mol of mineral per m^2). Both mark the current time.
 The profiles read from History.profiles: "alk", "ph", "omega_<mineral>" and
-"kz" (for the mixed-layer line, without the series "mixed_layer_depth"); series "co2_uptake". Each is optional.
+"kz" (for the mixed-layer line, without the series "mixed_layer_depth"); series "co2_uptake" and
+"sunk_<mineral>". Each is optional.
 """
 
 import numpy as np
@@ -56,18 +59,9 @@ def _water_cmap():
 
 
 def mixed_layer_depth(h, frame):
-    """h.series["mixed_layer_depth"] if given (None where it spans the whole
-    column); else the depth of the first layer base where Kz falls below half its
-    surface value, from h.profiles["kz"] (per layer); None without either."""
-    if "mixed_layer_depth" in h.series:
-        mld = float(h.series["mixed_layer_depth"][frame])
-        return mld if mld < float(np.sum(h.dz)) else None
-    kz = h.profiles.get("kz")
-    if kz is None:
-        return None
-    k = kz[frame]
-    below = np.nonzero(k < 0.5 * k[0])[0]
-    return float(np.cumsum(h.dz)[below[0]]) if below.size else None
+    """The mixed-layer depth (m) at `frame`; None where it spans the whole column."""
+    mld = float(h.series["mixed_layer_depth"][frame])
+    return mld if mld < float(np.sum(h.dz)) else None
 
 
 DOT_DECADES = 4  # dots show cells down to 10^-4 of the run's largest
@@ -186,6 +180,28 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
         for ax in (ax_ph, ax_part):
             ax.axhline(mld, color="0.5", lw=0.8, ls="--")
 
+    # under 3: what has sunk out of the bottom so far, one bar per mineral
+    sunk = {m: h.series[f"sunk_{m}"] for m in h.minerals if f"sunk_{m}" in h.series}
+    if sunk:
+        box = ax_part.get_position()
+        ax_sunk = fig.add_axes([box.x0, 0.244, box.width, 0.05])
+        held = (mol * h.dz[None, None, :]).sum(axis=-1) / 1e3  # (nf, n_min) mol/m^2 in the column
+        most = max(float((held[:, h.minerals.index(m)] + s).max()) for m, s in sunk.items())
+        for i, (name, s) in enumerate(sunk.items()):
+            ax_sunk.barh(i, s[frame], height=0.7, color=_color(name, h.minerals.index(name)))
+            total = float(s[frame])
+            amount = ("0" if total < 1e-6 else "<0.001" if total < 1e-3 else f"{total:.2g}" if total < 1.0
+                      else f"{total:.1f}")
+            ax_sunk.text(1.03, i, f"{name.split('_')[0]}\n{amount}", transform=ax_sunk.get_yaxis_transform(), fontsize=7.5,
+                         va="center", linespacing=0.95)
+        ax_sunk.set_xlim(0.0, most or 1.0)
+        ax_sunk.set_ylim(len(sunk) - 0.5, -0.5)
+        ax_sunk.set_yticks([])
+        ax_sunk.tick_params(labelsize=8)
+        ax_sunk.set_xlabel("total sunk out of the bottom (mol/m²)", fontsize=9)
+        ax_sunk.grid(alpha=0.25, axis="x")
+        ax_sunk.set_axisbelow(True)
+
     days = h.t / 86400.0
 
     # 4. top strip: cumulative air-sea CO2 uptake, solid up to the current time
@@ -216,7 +232,7 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
         ax_alk.plot(days[:frame + 1], column_dalk[:frame + 1], color=ALK_COLOR, lw=1.8)
     ax_alk.axvline(days[frame], color="black", lw=1.2)
     ax_alk.set_xlim(days[0], days[-1])
-    tallest = max([m * float(h.dz[l]) for _, _, l, m in h.doses] + [float(column_dalk.max())])
+    tallest = max([m * float(h.dz[layer]) for _, _, layer, m in h.doses] + [float(column_dalk.max())])
     lowest = min(0.0, float(column_dalk.min()))
     tallest = tallest if tallest > 0 else 1.0
     ax_alk.set_ylim(lowest - 0.03 * (tallest - lowest) * (lowest < 0),

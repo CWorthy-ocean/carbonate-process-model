@@ -6,6 +6,7 @@ import pytest
 from carbonate_process_model import particles
 
 from carbonate_process_model.kinetics import RateLaw
+from carbonate_process_model.particles import Params
 from carbonate_process_model.box import CarbonateBoxModel, Dose, additional_uptake
 from carbonate_process_model.coupling import ParticlePopulation, SizeDistribution, SizeResolvedParticles
 from carbonate_process_model.chemistry.base import MMOL_M3_PER_MOL_KG
@@ -21,7 +22,8 @@ SLURRY = SizeDistribution(median_radius=3.0, gsd=1.6)
 
 
 def model(populations, settling=True, dt=900.0, **kw):
-    parts = SizeResolvedParticles(populations, r_min=0.5, r_max=100.0, n_bins=12, settling=settling)
+    parts = SizeResolvedParticles(populations, r_min=0.5, r_max=100.0, n_bins=12,
+                                  params=None if settling else Params(cw=0.0))
     return CarbonateBoxModel(KeiCO2PythonSolver(), cell_depth=5.0, dt=dt, transfer_velocity=0.0,
                              particles=parts, **kw)
 
@@ -126,7 +128,6 @@ def test_monodisperse_dissolution_matches_mineral_kinetics():
     MineralKinetics integration (same rate law) to within 0.5% (12 bins;
     1.6% with 4, 0.2% with 40)."""
     from carbonate_process_model.kinetics import InductionTimeAccumulator, MineralKinetics, rate_law
-    from carbonate_process_model.particles import default_params
 
     law = rate_law("Brucite", roughness=1000.0)
     m0 = 2e-4
@@ -134,10 +135,10 @@ def test_monodisperse_dissolution_matches_mineral_kinetics():
     mk = MineralKinetics(law, never, n0=m0 / law.particle_mass(5e-6), m0=m0)
     ref = CarbonateBoxModel(KeiCO2PythonSolver(), cell_depth=5.0, transfer_velocity=0.0,
                             minerals=[mk]).run(days=1, **WATER)
-    p = default_params()
-    p.b0_frag = p.alpha_stick = 0.0
+    p = Params()
+    p.cw = p.b0_frag = p.alpha_stick = 0.0
     parts = SizeResolvedParticles([ParticlePopulation(**BRUCITE)], r_min=0.5, r_max=10.0, n_bins=12,
-                              settling=False, params=p)
+                              params=p)
     ss = CarbonateBoxModel(KeiCO2PythonSolver(), cell_depth=5.0, transfer_velocity=0.0,
                            particles=parts).run(
         days=1, doses=[Dose(0.0, "Brucite", m0, particles=SizeDistribution(median_radius=5.0, gsd=1.0))],

@@ -1,7 +1,7 @@
 """Solver interface and the small pieces every backend shares.
 
 Defines the common `Solver` interface every backend implements, so
-`model.CarbonateBoxModel` and the comparison harness can swap between them.
+the box and column models and the comparison harness can swap between them.
 """
 
 from __future__ import annotations
@@ -347,7 +347,8 @@ class Solver(ABC):
         Mg2+, Ca2+, and total borate, where it has a slot for them. Every
         backend accepts all three; which ones actually take effect:
 
-        - PhreeqcSolver, PytzerSolver: all three (real multi-ion speciation).
+        - PhreeqcSolver, PytzerSolver, MarChemSpecSolver: all three (real
+          multi-ion speciation).
         - KeiCO2PythonSolver, PyCO2SYSSolver: `b` (pH solve); `ca` and `mg`
           enter only the omegas (CaCO3 and brucite), never the pH solve.
         - KeiCO2FortranSolver: none -- the compiled interface has no slot.

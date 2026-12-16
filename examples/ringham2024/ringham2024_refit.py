@@ -1,31 +1,24 @@
 """Fit aragonite and brucite kinetics to the Ringham et al. (2024) NaOH experiments, using TA, pH and
 measured DIC together, across the aquarium trajectories and the pH = 10.3 tank.
 
-Fitted: aragonite nucleation threshold Ω_c (20-32), growth k_p25 and order n_p (bounded to the
-literature range 1.7-2.8), brucite
-growth k_p25 and nucleation threshold Ω_c (between 2 and 4: the pH = 9.7 aquarium reached
-Ω brucite ~2 without losing TA), and particle loss separately for the aquaria and the tank.
-Brucite dissolves at its tabulated rate (Palandri & Kharaka 2004) once undersaturated.
-Fixed: aragonite nucleation steepness (B 1000, τ_ref 1 h), seeds (10^10 per kg, 100 nm), gas
-exchange (bubbled aquaria k_w 31.3 cm/h and room CO2 477 ppm; still tank k_w 5.97 cm/h, with the
-respiration of ringham2024_kinetic_runs.EXPERIMENTS["tank"]).
-
 Targets and scales: TA (aquaria 20, tank 10 µmol/kg), pH (0.05) and the tank's PMEL bottle DIC
 (10 µmol/kg). The aquaria's DIC is computed from TA and pH, so it is not a separate target; the
 tank's hourly DIC is interpolated, so it is not used either.
 
-    python examples/ringham2024/ringham2024_refit.py [--mode full|three|four|ksp|bloss|main|growth] [--start N] [--workers N]
+    python examples/ringham2024/ringham2024_refit.py --mode three|ksp|bloss|main|growth [--start N] [--workers N]
 
---mode full (above) writes cache/refit.json. --mode three is the reduced fit used by the demo
-notebook: only aragonite k_p25, brucite k_p25 and the tank's particle loss are fitted; aragonite
-n_p = 2, Ω_c = 29 and the aquaria's particle loss (as in the main model) and brucite Ω_c = 3 are fixed; the aquaria use
-the paper's room CO2 (421 ppm) with k_w = 37.9 cm/h fitted to it. It is fitted to the pH = 10.0-10.2
-aquaria and the tank only, and the pH = 9.3-9.9 aquaria are held back to test it. Writes
-cache/refit_brucite.json with parameters, their uncertainties and correlations, and the residuals of
-the fitted and the held-back data. --mode four is the same plus the aragonite Ω_c (15-32) and writes
-cache/refit_brucite_onset.json. --mode ksp and --mode bloss are the sensitivity tests of notebook
-section 10 (refit_brucite_ksp.json, refit_brucite_loss.json); --mode growth fits each gas-exchange
-option's aragonite growth (growth_by_option.json); --mode main scores the main model.
+--mode three is the fit used by the demo notebook: aragonite k_p25, brucite k_p25 and the tank's
+particle loss are fitted; aragonite n_p = 2, Ω_c = 29 and the aquaria's particle loss (as in the main
+model) and brucite Ω_c = 3 are fixed. Nucleation steepness and seeds are fixed, and brucite dissolves
+at its tabulated rate (Palandri & Kharaka 2004) once undersaturated. The aquaria use the paper's room
+CO2 (421 ppm) with k_w = 37.9 cm/h fitted to it; the still tank has k_w 5.97 cm/h, with the respiration
+of ringham2024_kinetic_runs.EXPERIMENTS["tank"]. It is fitted to the pH = 10.0-10.2 aquaria and the
+tank only, and the pH = 9.3-9.9 aquaria are held back to test it. Writes cache/refit_brucite.json with
+parameters, their uncertainties and correlations, and the residuals of the fitted and the held-back data.
+
+--mode ksp and --mode bloss are the sensitivity tests of notebook section 10 (refit_brucite_ksp.json,
+refit_brucite_loss.json); --mode growth fits each gas-exchange option's aragonite growth
+(growth_by_option.json); --mode main scores the main model (refit_main_scores.json).
 
 "The main model" is the notebook's fitted MineralKinetics configuration: aragonite only, Ω_c 29,
 n_p 2, k_p25 4.93e-9 mol/m2/s and the aquaria's loss 4.62/day (ringham2024_kinetic_runs.minerals_for;
@@ -51,13 +44,12 @@ from carbonate_process_model.box import CarbonateBoxModel, Dose
 from carbonate_process_model.chemistry.base import MMOL_M3_PER_MOL_KG, RHO_SW, seawater_mol_kg
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 
-OUT = {"full": kr.CACHE / "refit.json", "three": kr.CACHE / "refit_brucite.json", "four": kr.CACHE / "refit_brucite_onset.json"}
-GAS = {"full": (31.3, 477.0), "three": (37.9, 421.0), "four": (37.9, 421.0)}  # aquaria k_w (cm/h), room CO2 (ppm)
-# Reduced fits: name -> (start, lower, upper). "four" also fits the aragonite onset threshold.
+OUT = {"three": kr.CACHE / "refit_brucite.json"}
+GAS = {"three": (37.9, 421.0)}  # aquaria k_w (cm/h), room CO2 (ppm)
+# Fits: name -> {parameter: (start, lower, upper)}.
 REDUCED = {"three": {"log_kp_aragonite": (math.log(8e-9), math.log(1e-13), math.log(1e-5)),
                      "log_kp_brucite": (math.log(1e-8), math.log(1e-14), math.log(1e-4)),
                      "log_loss_tank": (math.log(0.3), math.log(1e-4), math.log(50.0))}}
-REDUCED["four"] = {"omega_c_aragonite": (22.0, 15.0, 32.0), **REDUCED["three"]}
 # (i) the fresh precipitate is more soluble than crystalline brucite: Ksp* x exp(log_ksp_brucite).
 REDUCED["ksp"] = {"log_ksp_brucite": (math.log(3.0), 0.0, math.log(30.0)), **REDUCED["three"]}
 # (ii) brucite has its own loss (settling, aggregation or surface poisoning), in both setups.
@@ -76,20 +68,18 @@ def expand3(q, names):
     """The full parameter vector from the fitted ones (names) and FIXED3."""
     values = {**FIXED3, **dict(zip(names, q))}
     return tuple(values[name] for name in PARAMS)
+
+
 PARAMS = ("omega_c_aragonite", "log_kp_aragonite", "n_p", "log_kp_brucite", "omega_c_brucite", "log_loss_aquaria", "log_loss_tank",
-          "log_ksp_brucite", "log_loss_brucite")  # the last two only in the reduced fits
-START = (29.0, math.log(8e-9), 2.0, math.log(1e-8), 3.0, math.log(0.3), math.log(0.3))
-LOWER = (20.0, math.log(1e-13), 1.7, math.log(1e-14), 2.0, math.log(1e-4), math.log(1e-4))
-UPPER = (32.0, math.log(1e-5), 2.8, math.log(1e-4), 4.0, math.log(50.0), math.log(50.0))
+          "log_ksp_brucite", "log_loss_brucite")
 SIGMA = {"TA_aquaria": 20.0, "TA_tank": 10.0, "pH": 0.05, "DIC": 10.0}
 
 
 def minerals(p, setup):
-    """MineralKinetics for parameter vector `p` (PARAMS order; the reduced fits' last two may be
-    absent) in `setup` ("aquarium" or "tank"): brucite and aragonite, or the main model if p is None."""
+    """MineralKinetics for parameter vector `p` (PARAMS order) in `setup` ("aquarium" or "tank"): brucite and aragonite, or the main model if p is None."""
     if p is None:  # the main model: aragonite only
         return kr.minerals_for(setup)
-    omega_c_a, log_kp_a, n_p, log_kp_b, omega_c_b, log_loss_aq, log_loss_tank, log_ksp_b, log_loss_b = (*p, 0.0, None)[:9]
+    omega_c_a, log_kp_a, n_p, log_kp_b, omega_c_b, log_loss_aq, log_loss_tank, log_ksp_b, log_loss_b = p
     loss = math.exp(log_loss_aq if setup == "aquarium" else log_loss_tank)
     aragonite = mineral_kinetics("Aragonite", **{**kr.ARAGONITE, "omega_c": omega_c_a, "k_p25": math.exp(log_kp_a), "n_p": n_p},
                                  loss=loss)
@@ -259,49 +249,14 @@ def residual_one(job):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=64)
-    parser.add_argument("--mode", choices=("full", "main", "growth", *REDUCED), default="full")
+    parser.add_argument("--mode", choices=("main", "growth", *REDUCED), required=True)
     parser.add_argument("--start", type=int, default=0, help="starting point (index into START_SHIFTS)")
     args = parser.parse_args()
     if args.mode == "main":
         return score_main(args.workers)
     if args.mode == "growth":
         return fit_growth(args.workers)
-    if args.mode in REDUCED:
-        return main_reduced(args.mode, args.workers, args.start)
-    n_cases = len(cases())
-    gas = GAS["full"]
-    with get_context("spawn").Pool(args.workers) as pool:
-        def evaluate(points):  # many parameter vectors at once, every case in parallel
-            jobs = [(i, tuple(p), gas) for p in points for i in range(n_cases)]
-            parts = pool.map(residual_one, jobs)
-            return [np.concatenate(parts[k * n_cases:(k + 1) * n_cases]) for k in range(len(points))]
-
-        def fun(p):
-            return evaluate([p])[0]
-
-        def jac(p):
-            steps = 1e-2 * np.maximum(1.0, np.abs(p))
-            points = [np.array(p)]
-            for i, h in enumerate(steps):
-                q = np.array(p, dtype=float)
-                q[i] = q[i] + h if q[i] + h <= UPPER[i] else q[i] - h
-                points.append(q)
-            values = evaluate(points)
-            return np.column_stack([(values[i + 1] - values[0]) / (points[i + 1][i] - p[i]) for i in range(len(p))])
-
-        start = time.time()
-        fit = least_squares(fun, START, jac=jac, bounds=(LOWER, UPPER), max_nfev=40)
-        resid = fun(fit.x)
-    labels = [f"{name}: {col} at {hour / 24:.2f} d" for name, _, _, targets in cases() for hour, col, _, _ in targets]
-    result = {"params": dict(zip(PARAMS, map(float, fit.x))), "cost": float(fit.cost), "seconds": time.time() - start,
-              "status": int(fit.status), "residuals_scaled": dict(zip(labels, map(float, resid)))}
-    OUT["full"].parent.mkdir(parents=True, exist_ok=True)
-    OUT["full"].write_text(json.dumps(result, indent=1))
-    p = result["params"]
-    print(f"done in {result['seconds']:.0f} s, cost {fit.cost:.1f}: aragonite Ω_c {p['omega_c_aragonite']:.2f}, "
-          f"k_p25 {math.exp(p['log_kp_aragonite']):.3g}, "
-          f"n_p {p['n_p']:.2f}; brucite k_p25 {math.exp(p['log_kp_brucite']):.3g}, Ω_c {p['omega_c_brucite']:.2f}; "
-          f"loss aquaria {math.exp(p['log_loss_aquaria']):.3g}/d, tank {math.exp(p['log_loss_tank']):.3g}/d")
+    return main_reduced(args.mode, args.workers, args.start)
 
 
 def score_main(workers):

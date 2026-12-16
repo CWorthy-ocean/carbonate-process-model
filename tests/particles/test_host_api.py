@@ -6,40 +6,36 @@ import warnings
 import numpy as np
 import pytest
 
-from particle_setup import make_column
+from particle_setup import make_column, run_column, start_from_spectrum
 from carbonate_process_model.particles import constants as C
-from carbonate_process_model.particles.chemistry import brucite_ksp_star, brucite_omega_seawater
 from carbonate_process_model.particles import ParticleChemistry, ParticleColumn, ParticleError
 from carbonate_process_model.particles.minerals import RateLaw, Nucleation, aragonite, arrhenius, brucite, calcite
-from carbonate_process_model.particles.solver import builtin_omega_drdt, alloc_state, default_params, solve_column
-from carbonate_process_model.particles.spectrum import init_state_from_spectrum
-from carbonate_process_model.particles.types import Budget, State, Tendency
+from carbonate_process_model.particles import Params
+from carbonate_process_model.particles.types import State, Tendency
 
 CALCITE_LAW = RateLaw(k_p25=1e-8, k_n25=1e-8, n_p=2.0, e_p=40e3, e_n=20e3)
 
 
 # ------------------------------------------------------------ equivalence
 
-def test_column_api_reproduces_solve_column():
-    """Default brucite with the built-in omega gives solve_column's result exactly,
+def test_column_api_reproduces_the_engine():
+    """ParticleColumn gives exactly what the engine gives when called directly,
     in a column whose temperature and salinity (hence water) vary with depth."""
-    p, grid, env, bins = make_column([8.1, 10.0, 9.0, 9.5], n_layers=4)
-    env.temp_c = np.array([24.0, 15.0, 8.0, 3.0])
-    env.salt = np.array([34.0, 35.0, 35.5, 36.0])
+    p, grid, water, bins = make_column([0.001, 6.0, 0.06, 0.6], n_layers=4)
+    water.temp_c = np.array([24.0, 15.0, 8.0, 3.0])
+    water.salt = np.array([34.0, 35.0, 35.5, 36.0])
     p.b0_frag, p.alpha_stick, p.k_diss = 1e-2, 0.5, 1e-7
     p.dt, p.n_steps = 3600.0, 6
     s0 = State()
-    alloc_state(s0, grid.n_layers, bins.n_bins)
-    init_state_from_spectrum(p, bins, s0)
+    start_from_spectrum(p, bins, s0, grid.n_layers)
     N0, M0 = s0.N.copy(), s0.M.copy()
-    solve_column(p, grid, env, bins, s0, Tendency(), Budget())
+    run_column(p, grid, water, bins, s0, Tendency())
 
     law = RateLaw(k_p25=p.k_diss, k_n25=p.k_diss)
     col = ParticleColumn([brucite(rate_law=law)], grid.dz, 1.0, 50.0, 6, params=p)
     st = col.new_state()
     st.N[0], st.M[0] = N0, M0
-    chem = ParticleChemistry({"brucite": builtin_omega_drdt(p, env)[0]}, env.ph, env.temp_c,
-                           salt=env.salt)
+    chem = ParticleChemistry({"brucite": water.omega}, 8.1, water.temp_c, salt=water.salt)
     for _ in range(6):
         col.step(st, chem, 3600.0)
     np.testing.assert_array_equal(st.N[0], s0.N)
@@ -51,7 +47,7 @@ def test_column_api_reproduces_solve_column():
 def two_mineral_column(n_layers=4):
     minerals = [brucite(nucleation=Nucleation(J0=1e3)),
                 calcite(rate_law=CALCITE_LAW, nucleation=Nucleation(J0=1e2))]
-    p = default_params()
+    p = Params()
     p.b0_frag, p.alpha_stick = 1e-2, 0.5
     col = ParticleColumn(minerals, [10.0] * n_layers, 1.0, 50.0, 8, params=p)
     st = col.new_state()
@@ -103,7 +99,7 @@ def test_stoichiometry_of_solute_changes():
     No sinking (so nothing is exported) and no nucleation: whatever the
     particles lose or gain, the solution gains or loses, times stoichiometry.
     """
-    p = default_params()
+    p = Params()
     p.cw = 0.0
     p.b0_frag, p.alpha_stick = 1e-2, 0.5
     col = ParticleColumn([brucite(nucleation=Nucleation()), calcite(rate_law=CALCITE_LAW)],
@@ -128,7 +124,7 @@ def test_stoichiometry_of_solute_changes():
 def test_undersaturated_dose_dissolves_and_returns_alkalinity():
     """A brucite dose in undersaturated water hands its Mg and 2 ALK per mol back."""
     law = RateLaw(k_p25=1e-5, k_n25=1e-5)  # dr/dt ~ -0.9 um/h
-    p = default_params()
+    p = Params()
     p.cw = 0.0  # no sinking: everything dissolves in place
     col = ParticleColumn([brucite(rate_law=law)], [5.0], 1.0, 50.0, 8, params=p)
     st = col.new_state()
@@ -158,17 +154,13 @@ def test_add_particles_lognormal_mass_and_sizes():
     assert np.argmax(dN) == np.searchsorted(col.r_edges, 8.0) - 1
 
 
-def test_add_particles_monodisperse_and_by_number():
+def test_add_particles_monodisperse():
     col = ParticleColumn([brucite()], [10.0], 1.0, 100.0, 8)
     st = col.new_state()
     dN, dM = col.add_particles(st, 0, 0, 0.01, median_radius=20.0, gsd=1.0)
     assert np.count_nonzero(dN) == 1
     assert dM.sum() / dN.sum() == pytest.approx(col.minerals[0].cm * 20.0 ** 3, rel=1e-12)
-    w = np.zeros(8)
-    w[[2, 5]] = [1.0, 3.0]
-    dN, dM = col.add_particles(st, "brucite", 0, 0.02, number=w)
-    assert dN[5] / dN[2] == pytest.approx(3.0)
-    assert col.moles(st)["brucite"][0] == pytest.approx(0.03, rel=1e-13)
+    assert col.moles(st)["brucite"][0] == pytest.approx(0.01, rel=1e-13)
 
 
 def test_add_particles_keeps_every_mean_in_its_bin():
@@ -238,8 +230,7 @@ def test_bad_inputs_are_rejected():
     st = col.new_state()
     for kw in [dict(median_radius=np.nan, gsd=1.5), dict(median_radius=np.inf, gsd=1.5),
                dict(median_radius=5.0, gsd=np.nan), dict(median_radius=5.0, gsd=np.inf),
-               dict(median_radius=5.0, gsd=0.9),
-               dict(number=[np.nan] + [1.0] * 7), dict(number=[np.inf] + [0.0] * 7)]:
+               dict(median_radius=5.0, gsd=0.9)]:
         with pytest.raises(ValueError):
             col.add_particles(st, "brucite", 0, 0.1, **kw)
     assert not st.N.any() and not st.M.any()
@@ -275,7 +266,7 @@ def test_failed_step_leaves_state_unchanged(monkeypatch):
     def fail_second(*args):
         calls.append(1)
         if len(calls) == 2:
-            raise ParticleError(ParticleError.STEP, "test")
+            raise ParticleError("test")
         return real(*args)
 
     monkeypatch.setattr(column, "advance_column", fail_second)
@@ -296,16 +287,3 @@ def test_chemistry_is_validated():
         col.step(st, ParticleChemistry({"brucite": 1.0, "calcite": 1.0}, 8.0, 15.0), 0.0)
     with pytest.raises(ValueError, match="salt"):
         col.step(st, ParticleChemistry({"brucite": 1.0, "calcite": 1.0}, 8.0, 15.0, salt=-1.0), 60.0)
-
-
-def test_standalone_brucite_ksp_matches_the_box_model():
-    """Same calibration as carbonate_process_model.chemistry.base.brucite_ksp_star."""
-    assert brucite_ksp_star(15.0, 35.0) == pytest.approx(5.270366031851568e-10, rel=1e-14)
-    try:
-        from carbonate_process_model.chemistry.base import brucite_ksp_star as ref
-    except ImportError:
-        return
-    for T, S in [(2.0, 33.0), (15.0, 35.0), (28.0, 37.0)]:
-        assert brucite_ksp_star(T, S) == pytest.approx(ref(T, S), rel=1e-14)
-    om = brucite_omega_seawater(np.array([53.0, 53.0]), 15.0, 35.0, np.array([9.0, 10.0]))
-    assert om[1] == pytest.approx(100.0 * om[0], rel=1e-12)  # Omega ~ OH^2 ~ 10^(2 pH)

@@ -1,0 +1,30 @@
+# Runs the tests on every pull request and on every change to main.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:  # or by hand, from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the package, with the optional Pytzer engine
+        # Only ready-made netCDF4, as in environment.yaml: one built here can lack HDF5.
+        run: python -m pip install --only-binary=netCDF4 -e ".[test,viz,pytzer]" meson ninja charset-normalizer
+      - name: Build the Fortran engine
+        run: |
+          sudo apt-get update && sudo apt-get install -y gfortran
+          make -C src/carbonate_process_model/chemistry f2py
+      - name: Run the tests (MarChemSpec's skip, as it is a separate download)
+        run: python -m pytest -rs

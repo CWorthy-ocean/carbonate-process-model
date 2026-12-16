@@ -73,7 +73,8 @@ def main():
     print(f"Ksp* variation with pH at fixed T, S: max {100 * max(spread):.2f}%")
     for lo, hi in ((8.0, 9.6), (9.6, 11.0)):
         band = (ph >= lo) & (ph < hi)
-        print(f"  fit error at pH {lo}-{hi}: rms {100 * np.sqrt(np.mean(residual[band]**2)):.2f}%, max {100 * np.max(np.abs(residual[band])):.2f}%")
+        rms, worst = np.sqrt(np.mean(residual[band] ** 2)), np.max(np.abs(residual[band]))
+        print(f"  fit error at pH {lo}-{hi}: rms {100 * rms:.2f}%, max {100 * worst:.2f}%")
     print(f"Ksp* at 25 C, S 35: {np.exp(design_matrix(np.array([25.0]), np.array([35.0])) @ coeffs)[0]:.4e}")
 
 

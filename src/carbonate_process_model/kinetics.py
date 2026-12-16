@@ -1,6 +1,6 @@
 """Mineral precipitation and dissolution: MineralKinetics, the `minerals=`
 option of `CarbonateBoxModel` (single-size particles; for size-resolved
-size-resolved particles see particles.py).
+particles see coupling.py and particles/).
 
 Instant removal (`prescribed_removal`, `precipitate_to_omega`) is the
 long-time limit kinetic runs must reproduce. Removal is a negative `dose()`,
@@ -40,9 +40,10 @@ edit the csv and this list. examples/ringham2024/ringham2024_refit.py does the f
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields
 from importlib.resources import files
-from typing import Callable, Protocol, Sequence
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
@@ -51,24 +52,17 @@ from scipy.optimize import brentq
 
 from .chemistry.base import MMOL_M3_PER_MOL_KG, CarbonateState, Solver, reagent_changes, seawater_mol_kg
 
-# scale -> mineral -> CarbonateState field.
-_SATURATION_FIELDS = {
-    "omega": {"Aragonite": "omega_aragonite", "Calcite": "omega_calcite", "Brucite": "omega_brucite"},
-    "SR": {"Aragonite": "si_aragonite", "Calcite": "si_calcite", "Brucite": "si_brucite"},
-}
+# mineral -> CarbonateState field.
+_SATURATION_FIELDS = {"Aragonite": "omega_aragonite", "Calcite": "omega_calcite", "Brucite": "omega_brucite"}
 
 
-def saturation(state: CarbonateState, mineral: str, scale: str = "omega") -> float:
-    """`mineral`'s saturation in `state`: stoichiometric omega (`scale="omega"`)
-    or PHREEQC's thermodynamic SR (`scale="SR"`). The two aren't
-    interchangeable (docs/phreeqc_reconciliation.md section 3)."""
-    if scale not in _SATURATION_FIELDS:
-        raise ValueError(f"scale must be 'omega' or 'SR', not {scale!r}.")
-    if mineral not in _SATURATION_FIELDS[scale]:
-        raise ValueError(f"no saturation for {mineral!r}; known minerals are {sorted(_SATURATION_FIELDS[scale])}.")
-    value = getattr(state, _SATURATION_FIELDS[scale][mineral])
+def saturation(state: CarbonateState, mineral: str) -> float:
+    """`mineral`'s stoichiometric saturation state (omega) in `state`."""
+    if mineral not in _SATURATION_FIELDS:
+        raise ValueError(f"no saturation for {mineral!r}; known minerals are {sorted(_SATURATION_FIELDS)}.")
+    value = getattr(state, _SATURATION_FIELDS[mineral])
     if value is None:
-        raise ValueError(f"this backend doesn't report {mineral} saturation on the {scale!r} scale.")
+        raise ValueError(f"this backend doesn't report {mineral} saturation.")
     return value
 
 
@@ -79,7 +73,7 @@ def prescribed_removal(solver: Solver, mineral: str, moles_per_kg: float, **wate
 
 
 def precipitate_to_omega(
-    solver: Solver, mineral: str, target: float = 1.0, scale: str = "omega", xtol: float = 1e-12, **water,
+    solver: Solver, mineral: str, target: float = 1.0, xtol: float = 1e-12, **water,
 ) -> tuple[float, CarbonateState]:
     """Precipitate `mineral` until its saturation falls to `target`. Returns
     (mol/kg seawater precipitated, post-removal state); zero if already at or
@@ -92,7 +86,7 @@ def precipitate_to_omega(
         return states[moles]
 
     def excess(moles: float) -> float:
-        return saturation(remove(moles), mineral, scale) - target
+        return saturation(remove(moles), mineral) - target
 
     if excess(0.0) <= 0.0:
         return 0.0, states[0.0]
@@ -287,7 +281,7 @@ class InductionTimeAccumulator:
 @dataclass(frozen=True)
 class MineralKinetics:
     """One mineral's growth/dissolution and nucleation laws, driven by its
-    saturation on `scale` ("omega" or "SR"), with n0 particles and m0 mol of
+    saturation state, with n0 particles and m0 mol of
     solid per kg at the start. `loss` is a first-order rate (per day) at
     which particles and their solid leave the reacting population without
     dissolving. It can represent settling, aggregation or surface poisoning.
@@ -298,7 +292,6 @@ class MineralKinetics:
 
     rate_law: RateLaw
     nucleation: NucleationLaw
-    scale: str = "omega"
     n0: float = 0.0
     m0: float = 0.0
     loss: float = 0.0  # per day: settling, aggregation or surface poisoning
@@ -319,7 +312,7 @@ class MineralKinetics:
 
     def saturation(self, state: CarbonateState) -> float:
         """The saturation driving this mineral's kinetics in `state`."""
-        return saturation(state, self.mineral, self.scale) / self.solubility_factor
+        return saturation(state, self.mineral) / self.solubility_factor
 
 
 def integrate(
@@ -375,7 +368,8 @@ def integrate(
         y[:n_chem] -= m * release[k]
 
     def crossing(index, level, direction):
-        fn = lambda t, y: y[index] - level
+        def fn(t, y):
+            return y[index] - level
         fn.terminal, fn.direction = True, direction
         return fn
 
@@ -427,8 +421,8 @@ def integrate(
                         dense_output=True)
             times = np.unique(np.concatenate([np.linspace(a, b, 6) for a, b in zip(sol.t[:-1], sol.t[1:])] or [sol.t]))
             speeds = np.array([onset_speeds(sol.sol(ti)[:n_chem]) for ti in times])  # (time, mineral)
-            progress = solid[:, 2] + np.concatenate([np.zeros((1, len(minerals))),
-                                                     np.cumsum(0.5 * (speeds[1:] + speeds[:-1]) * np.diff(times)[:, None], axis=0)])
+            gained = np.cumsum(0.5 * (speeds[1:] + speeds[:-1]) * np.diff(times)[:, None], axis=0)  # trapezoid rule
+            progress = solid[:, 2] + np.concatenate([np.zeros((1, len(minerals))), gained])
             reached = np.argwhere(progress >= 1.0)
             if reached.size:
                 i, k = reached[0]  # first time index (and its mineral) where progress reaches 1

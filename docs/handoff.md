@@ -20,8 +20,7 @@ on single topics, and each section links to the relevant one.
 12. [The open science](#12-the-open-science)
 13. [Next steps](#13-next-steps)
 14. [Ensembles](#14-ensembles)
-15. [Known problems in the code and docs](#15-known-problems-in-the-code-and-docs)
-16. [References](#16-references)
+15. [References](#15-references)
 
 ---
 
@@ -96,8 +95,9 @@ $$
 src/carbonate_process_model/
   box.py               the box model and its time step            <- start reading here
   column.py            the water-column model: the box with depth (section 9)
+  doses.py             doses of reagents, for the box and the column
   water_column.py      reads the column's starting water and mixing from files
-  blueprint.py         runs the column model from one YAML file
+  blueprint.py         runs the box or the column model from one YAML file
   chemistry/
     base.py            what every engine shares: seawater recipe, omegas, units, reagents
     kei_co2_python.py  the default engine
@@ -635,7 +635,7 @@ They are in `movies/`, in one folder per experiment. Each has a `.md` caption wi
 | Stickiness $\alpha$ | 0.1 | Placeholder | Not constrained by data. Clumping speeds up sinking |
 | Turbulence $\varepsilon$ | 10⁻⁸ m²/s³ everywhere | Placeholder | Not linked to wind or mixing |
 | Slurry particle size | 3 µm median | Assumed | Should come from the actual product |
-| Default $k_{diss}$ in `particles/constants.py` | 10⁻⁸ mol/m²/s | Placeholder | Used only when the particles model runs without the rest of the package |
+| Default $k_{diss}$ in `particles/constants.py` | 10⁻⁸ mol/m²/s | Placeholder | Used only when another host drives `particles/` with its default `brucite()`; box and column runs use `rate_parameters.csv` |
 
 Aragonite's onset and growth are the only fitted rates in the data file. Blank values in [`rate_parameters.csv`](../src/carbonate_process_model/data/rate_parameters.csv) are
 blank on purpose. The code raises an error rather than guessing. Please keep it that way, and fill a
@@ -694,6 +694,9 @@ pytest
 works. This matters on Apple-silicon Macs, where an Intel conda would install an Intel Python that Pytzer's
 JAX library can't run under. On Windows, use `conda env create -f environment.yaml`. We have tested the script
 on an Apple-silicon Mac only. Engines you haven't installed are skipped in the tests.
+
+GitHub runs the same tests on Linux for every pull request and every change to `main`, with all the engines except
+MarChemSpec. Results are in the repository's Actions tab; merge only when they pass.
 
 Then open [`examples/tour/model_demo.ipynb`](../examples/tour/model_demo.ipynb), which introduces one
 feature at a time.
@@ -779,14 +782,18 @@ python examples/column_movie/runaway_aragonite_movie.py --redraw   # redraw the 
 
 To change the experiment, copy the script and edit `SCENARIO` and `DOSES` at the top.
 
-### Run 5: a water column from one file
+### Run 5: a box or a water column from one file
 
 ```bash
+python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_box.yaml
 python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml
 ```
 
-The [blueprint](../examples/blueprint/brucite_slurry_column.yaml) is a YAML file that says everything about the run, in the style
-of C-Star's. It reproduces the `brucite_slurry_realistic` movie's run exactly. Copy it and edit it to make a new run.
+A blueprint is a YAML file that says everything about the run, in the style of C-Star's. A `box` section runs the box; a
+`column` section runs the column. The [box blueprint](../examples/blueprint/brucite_slurry_box.yaml) is the README's brucite
+slurry run. The [column blueprint](../examples/blueprint/brucite_slurry_column.yaml) reproduces the `brucite_slurry_realistic`
+movie's run exactly. Copy one and edit it to make a new run. The output is NetCDF. Totals such as `uptake` are per m³ for the
+box and per m² for the column; each variable's `units` says which.
 
 ### Run 6: hourly forcing
 
@@ -877,13 +884,12 @@ In suggested order. Later items depend on earlier ones.
 | 1 | **Get set up.** Install, run the tests, work through `model_demo.ipynb`, and do runs 1–3 above | Your numbers match this guide |
 | 2 | **Run the column model on real ROMS-MARBL output.** See [below](#the-column-model) | A real column loads, its depths and starting pH match ROMS's, and a dose runs |
 | 3 | **Let the column follow the larger model through time.** It uses ROMS-MARBL output only as a starting condition today; see [below](#the-column-model) | A run uses many output times, and without a dose it tracks ROMS's own DIC and ALK |
-| 4 | **Fix the small known problems** in [section 15](#15-known-problems-in-the-code-and-docs) | Each is fixed, or recorded as intended |
-| 5 | **Review the literature for rates:** brucite growth and dissolution, aragonite and calcite growth in seawater, and nucleation on particles | `rate_parameters.csv` holds sourced values or ranges |
-| 6 | **Run the screening ensembles** ([section 14](#14-ensembles)) | We know which unknown rates change the conclusions, and which don't |
-| 7 | **Finish the Ringham analysis:** fit the tank loss without brucite, then test faster CO₂ uptake at high pH | One explanation for the tank's carbon is favoured, or shown to be undecidable |
-| 8 | **Improve the aragonite onset.** Add nucleation on existing particles, and fit to more than one data set | One set of values fits the pH 9.5–10.3 cases, or the onset has a stated uncertainty |
-| 9 | **Run one year with and without precipitation,** to see its effect on CO₂ uptake | A plot of both uptake curves, with an uncertainty range |
-| 10 | **Couple to MARBL in ROMS,** following [`marbl_coupling.md`](marbl_coupling.md) and [`particles_fortran_divergences.md`](particles_fortran_divergences.md) | A column in ROMS matches the Python column |
+| 4 | **Review the literature for rates:** brucite growth and dissolution, aragonite and calcite growth in seawater, and nucleation on particles | `rate_parameters.csv` holds sourced values or ranges |
+| 5 | **Run the screening ensembles** ([section 14](#14-ensembles)) | We know which unknown rates change the conclusions, and which don't |
+| 6 | **Finish the Ringham analysis:** fit the tank loss without brucite, then test faster CO₂ uptake at high pH | One explanation for the tank's carbon is favoured, or shown to be undecidable |
+| 7 | **Improve the aragonite onset.** Add nucleation on existing particles, and fit to more than one data set | One set of values fits the pH 9.5–10.3 cases, or the onset has a stated uncertainty |
+| 8 | **Run one year with and without precipitation,** to see its effect on CO₂ uptake | A plot of both uptake curves, with an uncertainty range |
+| 9 | **Couple to MARBL in ROMS,** following [`marbl_coupling.md`](marbl_coupling.md) and [`particles_fortran_divergences.md`](particles_fortran_divergences.md) | A column in ROMS matches the Python column |
 
 ### The column model
 
@@ -904,8 +910,8 @@ The column model is in the package, with tests (section 9). What is left:
 - **Layer thickness.** In the NaOH test the aragonite formed changes by 1% between 1, 2 and 4 m layers, but the amount sunk out of
   the bottom changes by over 20%. Check it for your own run.
 - **Very large doses are slow**, because precipitation forces short steps: a second NaOH dose of 3000 mmol/m³ took 7 minutes for 4 days.
-- **The blueprint** covers the column, not the box. Its `code.commit` pins the model version; update it when the model changes.
-  It has not been run through C-Star itself.
+- **Blueprints** run the box or the column. Their `code.commit` pins the model version; update it when the model changes.
+  They have not been run through C-Star itself.
 
 Keep the box: it is the one-layer test case, and the Ringham fits use it.
 
@@ -931,7 +937,7 @@ run is close to meaningless, and a range of runs is the honest result.**
 
 ### Ensembles worth running
 
-The ranges are starting suggestions, not literature values. Replace them after the review in step 5.
+The ranges are starting suggestions, not literature values. Replace them after the review in step 4.
 
 **A. Which unknowns matter? (do this first)**
 Vary every weak parameter from section 10 at once, with about 10–20 runs per parameter, and rank their
@@ -1062,23 +1068,7 @@ larger: 200 five-day columns would need about 1.5 core-hours, and 200 one-year c
 
 ---
 
-## 15. Known problems in the code and docs
-
-None of these stops the model running. They are listed so you don't have to rediscover them.
-
-| Problem | Effect | Suggested fix |
-|---|---|---|
-| Two brucite densities: 2.39 g/cm³ in `rate_parameters.csv`, 2.30 in `particles/constants.py` | The box uses 2.39. The particles model on its own uses 2.30 and sinks about 7% slower | Choose one, with a source |
-| Two versions of $K_W$: the particles model's built-in chemistry uses a constant of 148.9802, the default engine 148.9652 | Brucite Ω is about 3% higher when the particles model runs on its own. Box runs are unaffected | Use one |
-| The docs disagree on whether the default engine's $K_W$ is on the total pH scale (`solver_deviations.md` says no, `validation_cases.md` says yes) | Confusing. The value is 0.2–0.6% above PyCO2SYS's, so the effect is small | Check the source and correct one |
-| `validation_cases.md` describes 7 Schmidt-number and 9 gas-transfer options; the code now has 2 and 4, and some formulas have changed | Some of its time-stepping tables may not be reproducible with the current code | Rerun them, or mark them as historical |
-| The ROMS reader has been tested only on a synthetic file | Real output may differ in some detail | [Step 2](#13-next-steps) |
-| The saved figure and data in `examples/slurry/figures/` are out of date | A fresh run delivers up to 3 percentage points more alkalinity. The gas-transfer default is not the cause | Rerun `brucite_slurry.py` (about 5 minutes) |
-| No automatic tests on GitHub | A broken change can be merged unnoticed | Add a GitHub Actions workflow that runs `pytest` |
-
----
-
-## 16. References
+## 15. References
 
 **Carbonate chemistry**
 - Dickson (1990), *J. Chem. Thermodynamics* 22, 113: bisulfate constant.

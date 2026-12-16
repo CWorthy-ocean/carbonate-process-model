@@ -5,11 +5,10 @@ import math
 import numpy as np
 import pytest
 
-from particle_setup import make_column
+from carbonate_process_model.kinetics import InductionTimeAccumulator
 from carbonate_process_model.particles import ParticleChemistry, ParticleState, ParticleColumn, ParticleError
 from carbonate_process_model.particles.minerals import NUC_INDUCTION, Nucleation, RateLaw, brucite
-from carbonate_process_model.particles.solver import default_params, solve_column
-from carbonate_process_model.particles.types import State, Tendency
+from carbonate_process_model.particles import Params
 
 INERT = RateLaw(k_p25=0.0, k_n25=0.0)  # no growth or dissolution
 
@@ -22,7 +21,7 @@ def induction(**kw):
 
 
 def column(n_layers=1, nucleation=None, rate_law=INERT, sinking=False):
-    p = default_params()
+    p = Params()
     if not sinking:
         p.cw = 0.0
     p.b0_frag, p.alpha_stick = 0.0, 0.0
@@ -37,10 +36,6 @@ def test_rate_is_the_box_models_law():
               math.exp(-2.0 * (1 / math.log(30.0) ** 2 - 1 / math.log(3.0) ** 2)) / 3600.0]
     np.testing.assert_allclose(nuc.induction_rate(om), expect, rtol=1e-14, atol=0.0)
     assert induction(tau_ref=1e-3).induction_rate(10.0) == 1.0  # capped at 1 per s
-    try:
-        from carbonate_process_model.kinetics import InductionTimeAccumulator
-    except ImportError:
-        return
     ref = InductionTimeAccumulator(omega_c=3.0, steepness=2.0, n_seed=1.0, r_seed=1e-6,
                                    tau_ref=3600.0)
     for w in om:
@@ -117,7 +112,7 @@ def test_seeding_conserves_elements():
 def test_elements_conserved_with_seeding_and_full_physics():
     """Dissolved + particulate + exported stays constant through seeding, growth,
     dissolution, sinking, fragmentation and aggregation."""
-    p = default_params()
+    p = Params()
     p.b0_frag, p.alpha_stick = 1e-2, 0.5
     law = RateLaw(k_p25=1e-9, k_n25=1e-9)
     col = ParticleColumn([brucite(rate_law=law, nucleation=induction(tau_ref=1800.0))],
@@ -165,10 +160,6 @@ def test_induction_parameters_are_validated():
         column(nucleation=induction(r_seed=60.0))
     col = column(nucleation=induction(r_seed=50.0))  # at r_max: inside
     assert col._seed_bin[0] == col.n_bins - 1
-    params, grid, env, bins = make_column(8.1)
-    params.nuc_law = NUC_INDUCTION
-    with pytest.raises(ValueError, match="ParticleColumn"):
-        solve_column(params, grid, env, bins, State(), Tendency())
 
 
 def test_failed_step_leaves_progress_unchanged(monkeypatch):
@@ -178,7 +169,7 @@ def test_failed_step_leaves_progress_unchanged(monkeypatch):
     st.progress[0] = [0.5, 0.2]
 
     def fail(*args):
-        raise ParticleError(ParticleError.STEP, "test")
+        raise ParticleError("test")
 
     monkeypatch.setattr(column_mod, "advance_column", fail)
     with pytest.raises(ParticleError):

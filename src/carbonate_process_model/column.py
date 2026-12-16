@@ -48,17 +48,18 @@ biology, currents and rivers) enter only as the water that `dilution` mixes in.
 from __future__ import annotations
 
 import math
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 import xarray as xr
 from scipy.linalg import solve_banded
 
 from . import __version__
-from .box import Dose, _divides, _hourly, schedule_doses
 from .chemistry.base import (
     MMOL_M3_PER_MOL_KG, REAGENTS, Solver, SolverConvergenceError, reagent_changes, seawater_mol_kg, solve_near,
 )
+from .doses import Dose, divides, schedule_doses
+from .forcing import hourly_value
 from .gas_transfer import DEFAULT_GAS_TRANSFER, gas_transfer_name, piston_velocity
 from .kinetics import saturation
 from .particles.errors import ParticleError
@@ -151,12 +152,15 @@ class CarbonateColumnModel:
         `COLUMN_FORCING`, each in place of the constant of that name while it
         is given; `temp` and `sal` apply to the mixed layer only.
 
-        `water_column`: the water and physics from a file (`water_column.load_water_column`),
-        interpolated to these layers and to each hour. What it has takes the place of `run`'s
-        argument of that name; its `kz` takes the place of `kz_mixed` and
-        `kz_deep`. `forcing` comes before it. `dilution`: per day, the rate of mixing
-        with the water outside the column: `water_column`'s DIC and ALK at the
-        time if it has them, else the starting water; no particles or excess."""
+        `water_column`: the water and physics from a file
+        (`water_column.load_roms_column` or `load_water_column`), interpolated
+        to these layers and to each hour. What it has takes the place of
+        `run`'s argument of that name, and its `kz` that of `kz_mixed` and
+        `kz_deep`. Where `forcing` has a value too, `forcing` is used.
+
+        `dilution`: per day, the rate of mixing with the water outside the
+        column: `water_column`'s DIC and ALK at the time if it has them, else
+        the starting water; no particles or excess."""
         own_layers = dz is None
         if own_layers:
             if water_column is None or "layer_thickness" not in water_column:
@@ -165,7 +169,7 @@ class CarbonateColumnModel:
         self.dz = layer_thicknesses(dz, n_layers)
         self.depth_edges = np.concatenate([[0.0], np.cumsum(self.dz)])
         self.depth = 0.5 * (self.depth_edges[1:] + self.depth_edges[:-1])  # layer centres, m
-        if dt <= 0.0 or not (_divides(dt, 3600.0) or _divides(3600.0, dt)):
+        if dt <= 0.0 or not (divides(dt, 3600.0) or divides(3600.0, dt)):
             raise ValueError(f"dt must divide an hour or be a whole number of hours, not {dt} s.")
         if kz_mixed < 0.0 or kz_deep < 0.0:
             raise ValueError("kz_mixed and kz_deep must be >= 0.")
@@ -203,8 +207,7 @@ class CarbonateColumnModel:
         """Run for `days` days; returns an xarray Dataset (units in its attributes).
 
         `dic0`, `alk` (mmol/m^3, the starting water), `temp`, `sal`, `po4` and
-        `sio3` are each one value, or one per layer (`water_column.load_profiles`
-        reads them from a CSV). Each must be left out if the model's
+        `sio3` are each one value, or one per layer. Each must be left out if the model's
         `water_column` has it, and given if not (defaults: `po4` and `sio3` 0,
         `atm_co2` 420, `atm_pressure` 1). The other arguments are as for
         `CarbonateBoxModel.run`. `output_every`: s between outputs, a whole
@@ -216,9 +219,9 @@ class CarbonateColumnModel:
         doses due then. `flux` is the flux at that time. A dose due exactly at
         the end is not added."""
         dt, nl = self.dt, self.dz.size
-        if not _divides(dt, days * _SECONDS_PER_DAY):
+        if not divides(dt, days * _SECONDS_PER_DAY):
             raise ValueError(f"dt={dt} s doesn't divide {days} days into whole steps.")
-        if output_every <= 0.0 or not _divides(dt, output_every):
+        if output_every <= 0.0 or not divides(dt, output_every):
             raise ValueError(f"output_every={output_every} s is not a whole number of steps of dt={dt} s.")
         n_steps, every = round(days * _SECONDS_PER_DAY / dt), round(output_every / dt)
         doses_by_step = schedule_doses(doses, dt, self.particles)
@@ -325,12 +328,12 @@ class CarbonateColumnModel:
         if self.water_column is not None:
             hour.update(self.water_column.at(index / 24.0))
         for name in ("wind", "atm_co2", "atm_pressure", "mixed_layer_depth"):
-            hour[name] = float(_hourly(row, name, hour[name]))
+            hour[name] = float(hourly_value(row, name, hour[name]))
         if math.isnan(hour["wind"]) and self.transfer_velocity is None:
             raise ValueError(f"no wind for hour {index}: give run() a wind, or force it in every hour.")
         mld = hour["mixed_layer_depth"]
         for name in ("temp", "sal"):
-            forced = _hourly(row, name, None)
+            forced = hourly_value(row, name, None)
             if forced is not None:
                 hour[name] = np.where(self.depth < mld, float(forced), hour[name])
         if "kz" not in hour:
@@ -408,7 +411,7 @@ class CarbonateColumnModel:
                 continue
             solutes[...] = trial
             state = new_state
-            for i, (p, m) in enumerate(zip(self.particles.populations, self.particles.minerals)):
+            for i, p in enumerate(self.particles.populations):
                 d = result.diagnostics[p.label]
                 totals["export"][i] += 1e3 * result.export[p.label]
                 totals["dissolved"][i] += 1e3 * float((d["dissolved_mol"] - d["clipped_mol"]) @ self.dz)
@@ -425,7 +428,7 @@ class CarbonateColumnModel:
             d = result.diagnostics[p.label]
             active = np.abs(d["dissolved_mol"]) + d["nucleated_mol"] > 1e-9  # mol/m^3
             if active.any():
-                a, b = (saturation(s, p.mineral, p.scale)[active] / p.solubility_factor for s in (old, new))
+                a, b = (saturation(s, p.mineral)[active] / p.solubility_factor for s in (old, new))
                 allowed = self.omega_tolerance * np.maximum(np.abs(a - 1.0), 0.2)
                 worst = max(worst, float(np.max(np.abs(b - a) / allowed)))
         return worst
@@ -437,8 +440,9 @@ class CarbonateColumnModel:
             time=time, dic=solutes[:, _DIC], alk=solutes[:, _ALK], ca=hour["ca"] + solutes[:, _CA],
             mg=hour["mg"] + solutes[:, _MG], sio3=hour["sio3"] + solutes[:, _SI], temp=hour["temp"], sal=hour["sal"],
             kz=np.append(hour["kz"], 0.0), ph=state.ph, pco2=state.pco2surf, co2star=state.co2star, co3=state.co3,
-            omega_aragonite=state.omega_aragonite, omega_calcite=state.omega_calcite, omega_brucite=state.omega_brucite, wind=hour["wind"],
-            atm_co2=hour["atm_co2"], mixed_layer_depth=hour["mixed_layer_depth"], **series,
+            omega_aragonite=state.omega_aragonite, omega_calcite=state.omega_calcite,
+            omega_brucite=state.omega_brucite, wind=hour["wind"], atm_co2=hour["atm_co2"],
+            mixed_layer_depth=hour["mixed_layer_depth"], **series,
             **{f"particle_{name}": v for name, v in totals.items()})
         if self.particles is not None:
             held = self.particles.state
@@ -466,7 +470,8 @@ class CarbonateColumnModel:
                 population=("population", [p.label for p in self.particles.populations]),
                 mineral=("population", [p.mineral for p in self.particles.populations]),
                 molar_mass=("population", [m.molar_mass for m in self.particles.minerals], dict(units="g mol-1")),
-                radius=("radius", column.bins.r.copy(), dict(long_name="particle radius, centre of the size bin", units="um")),
+                radius=("radius", column.bins.r.copy(),
+                        dict(long_name="particle radius, centre of the size bin", units="um")),
                 radius_lower=("radius", column.r_edges[:-1], dict(units="um")),
                 radius_upper=("radius", column.r_edges[1:], dict(units="um")))
             dims = ("time", "population", "depth", "radius")
@@ -474,7 +479,8 @@ class CarbonateColumnModel:
             ds["particle_amount"] = (dims, stack("particle_amount"),
                                      dict(units="mmol m-3", long_name="mineral in the size bin's particles"))
             for name, text in _POPULATION_SERIES.items():
-                ds[f"particle_{name}"] = (("time", "population"), stack(f"particle_{name}"), dict(units="mmol m-2", long_name=text))
+                ds[f"particle_{name}"] = (("time", "population"), stack(f"particle_{name}"),
+                                          dict(units="mmol m-2", long_name=text))
         if marks:  # one entry per dose and step it was added in
             t, reagent, amount, solid = zip(*marks)
             ds["dose_time"] = ("dose", np.array(t) / _SECONDS_PER_DAY, dict(units="days"))

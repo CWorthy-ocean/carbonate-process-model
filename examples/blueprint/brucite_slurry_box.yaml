@@ -1,0 +1,63 @@
+# A C-Star-style blueprint (v0 draft) for the box model: one well-mixed layer, with particles that
+# sink out of its bottom. It is the README's brucite slurry example:
+#
+#     python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_box.yaml
+#
+# The same sections as brucite_slurry_column.yaml, except `box` in place of `column`, and the starting
+# water given under `run`, as a box has no water-column file. Entries are the model's own argument
+# names and units. What isn't set here (mineral rates, for one) is the pinned model's default.
+
+application: carbonate_process_model
+name: brucite-slurry-box
+description: One brucite slurry dose in a 10 m well-mixed box.
+
+code:
+  location: https://github.com/CWorthy-ocean/carbonate-process-model.git
+  commit: b78dcab2e2a4fe2a285b7fdb15e7e31a839ac80b
+
+engine:
+  name: kei_co2_python
+
+box:                              # CarbonateBoxModel(...)
+  cell_depth: 10.0                # m
+  dt: 900.0                       # s
+  dilution: 0.0                   # per day, toward the starting water
+
+run:                              # CarbonateBoxModel.run(...)
+  days: 5
+  dic0: 2100.0                    # mmol/m^3
+  alk: 2400.0                     # mmol/m^3
+  temp: 15.0                      # degC
+  sal: 35.0
+  wind: 7.0                       # m/s
+  atm_co2: 420.0                  # ppm
+  piston_model: wanninkhof2014    # gas exchange: or wanninkhof1992, ho2011, liss_merlivat1986
+
+# forcing:                        # optional hourly values in place of run's: an `hour` column plus any of
+#   location: forcing.csv         # wind, temp, sal, atm_co2, ... (see box.py)
+
+doses:                            # Dose(...), each under a label of one's choosing
+  slurry:
+    start_hour: 0
+    reagent: Mg(OH)2
+    moles_per_kg: 0.0002          # write 0.0002 or 2.0e-4: YAML reads 200e-6 as text
+    particles:                    # a solid dose: its size distribution
+      median_radius: 3.0          # um
+      gsd: 1.6
+
+particles:                        # SizeResolvedParticles(...): a range of sizes, sinking
+  r_min: 0.5                      # um
+  r_max: 100.0
+  n_bins: 12
+  populations:
+    brucite:
+      mineral: Brucite
+      allow_growth: false
+      overrides:
+        roughness: 1000.0         # a placeholder: no measured value
+
+# minerals:                       # or single-size precipitation, which doesn't sink: each mineral with the
+#   Aragonite: {}                 # values to change, e.g. Aragonite: {loss: 0.5}
+
+output:
+  location: output/brucite_slurry_box.nc

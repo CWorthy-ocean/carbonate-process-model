@@ -2,7 +2,7 @@
 
 Point functions give the physics at one size or saturation state: Stokes
 settling velocity, turbulent shear rate, breakup frequency, collision
-kernel, dissolution and nucleation rates. The tendency routines turn them
+kernel and nucleation rate (the surface rate laws are in minerals.py). The tendency routines turn them
 into transfers of (N, M) between (layer, bin) cells:
 
   sinking        upwind settling, open bottom (export) - Stokes (Moras et al. 2024),
@@ -28,34 +28,27 @@ from .constants import k_boltzmann, nuc_law_cnt, nuc_law_induction
 
 # ------------------------------------------------------------ point functions
 #
-# Settling, shear, breakup and the collision kernel depend on the water: its
-# density, viscosity and temperature. Each takes an optional `fluid` (a
-# types.Fluid, from seawater.fluid_from_ts) whose arrays broadcast against
-# the radii; without one they use the constant Params values (rho_w, mu_w,
-# T_kelvin). They return a float when every input is a scalar.
+# Settling, shear, breakup and the collision kernel depend on each layer's
+# water: its density rho_w, viscosity mu_w and temperature. Arrays broadcast.
 
-def _fluid(params, fluid):
-    if fluid is None:
-        return params.rho_w, params.mu_w, params.T_kelvin
-    return fluid.rho_w, fluid.mu_w, fluid.temp_k
+def settling_velocity(params, r_um, rho_w, mu_w):
+    """Stokes settling ws [m/s] = cw (mu_w_ref / mu_w) (rho_p - rho_w) r_um^2.
 
-
-def _out(x):
-    return float(x) if np.ndim(x) == 0 else x
-
-
-def _settling(params, r_um, rho_w, mu_w):
+    The reference viscosity is params.mu_w, so the default cw gives exactly
+    (2/9) g (rho_p - rho_w) r^2 / mu_w.
+    """
     r_um = np.asarray(r_um, dtype=np.float64)
     rho_w = np.asarray(rho_w, dtype=np.float64)
     mu_w = np.asarray(mu_w, dtype=np.float64)
     drho = params.rho_p - rho_w
     with np.errstate(all="ignore"):
-        cw = params.cw * (params.mu_w / mu_w)  # (2/9) g 1e-12 / mu for the default cw
+        cw = params.cw * (params.mu_w / mu_w)
         ws = cw * drho * r_um * r_um
     return np.where((r_um > 0.0) & (drho > 0.0) & (mu_w > 0.0), ws, 0.0)
 
 
-def _shear(params, rho_w, mu_w):
+def shear_rate(params, rho_w, mu_w):
+    """G = sqrt(eps/nu) [1/s], nu = mu_w/rho_w"""
     rho_w = np.asarray(rho_w, dtype=np.float64)
     mu_w = np.asarray(mu_w, dtype=np.float64)
     ok = (rho_w > 0.0) & (mu_w > 0.0) & (params.eps_turb > 0.0)
@@ -73,61 +66,33 @@ def _brownian_coef(temp_k, mu_w):
     return np.where((mu_w > 0.0) & (temp_k > 0.0), c, 0.0)
 
 
-def _kernel(ri_um, rj_um, br_coef, G, wsi, wsj):
-    """Rectilinear kernel [m^3/s] from the fluid-dependent pieces; arrays broadcast."""
+def collision_kernel(ri_um, rj_um, br_coef, G, wsi, wsj):
+    """Rectilinear beta = Brownian + turbulent shear + differential settling [m^3/s].
+
+    br_coef is _brownian_coef, G the shear rate, wsi and wsj the two settling speeds.
+    """
     ri = ri_um * 1.0e-6
     rj = rj_um * 1.0e-6
     s = ri + rj
-    beta_br = br_coef * s * (1.0 / ri + 1.0 / rj)  # Brownian: (2kT/3mu)(ri+rj)(1/ri+1/rj)
-    beta_sh = (4.0 / 3.0) * G * (s * s * s)  # turbulent shear (Saffman-Turner)
-    beta_ds = math.pi * (s * s) * np.abs(wsi - wsj)  # differential settling
+    beta_br = br_coef * s * (1.0 / ri + 1.0 / rj)  # (2kT/3mu)(ri+rj)(1/ri+1/rj)
+    beta_sh = (4.0 / 3.0) * G * (s * s * s)  # Saffman-Turner
+    beta_ds = math.pi * (s * s) * np.abs(wsi - wsj)
     return beta_br + beta_sh + beta_ds
 
 
-def settling_velocity(params, r_um, fluid=None):
-    """Stokes settling ws [m/s] = cw (mu_w_ref / mu) (rho_p - rho_w) r_um^2.
-
-    rho_w and mu are the layer's (fluid) or Params'; the reference viscosity
-    is params.mu_w, so the default cw gives exactly (2/9) g (rho_p - rho_w) r^2 / mu.
-    """
-    rho_w, mu_w, _ = _fluid(params, fluid)
-    return _out(_settling(params, r_um, rho_w, mu_w))
-
-
-def shear_rate(params, fluid=None):
-    """G = sqrt(eps/nu) [1/s], nu = mu/rho_w"""
-    rho_w, mu_w, _ = _fluid(params, fluid)
-    return _out(_shear(params, rho_w, mu_w))
-
-
-def breakup_frequency(params, r_um, fluid=None):
+def breakup_frequency(params, r_um, rho_w, mu_w):
     """b(r) = b0 * G * (r/r*)^xi  [1/s]"""
     r_um = np.asarray(r_um, dtype=np.float64)
-    rho_w, mu_w, _ = _fluid(params, fluid)
-    G = _shear(params, rho_w, mu_w)
+    G = shear_rate(params, rho_w, mu_w)
     if params.b0_frag <= 0.0 or params.rstar_frag <= 0.0:
-        return _out(np.zeros(np.broadcast(r_um, G).shape))
+        return np.zeros(np.broadcast(r_um, G).shape)
     with np.errstate(all="ignore"):
         b = params.b0_frag * G * np.power(r_um / params.rstar_frag, params.xi_frag)
-    return _out(np.where(r_um > 0.0, b, 0.0))
+    return np.where(r_um > 0.0, b, 0.0)
 
 
-def collision_kernel(params, ri_um, rj_um, fluid=None):
-    """Rectilinear beta = Brownian + turbulent shear + differential settling [m^3/s].
-
-    Brownian uses the water's temperature and viscosity, shear its G, and
-    differential settling its settling speeds.
-    """
-    ri_um = np.asarray(ri_um, dtype=np.float64)
-    rj_um = np.asarray(rj_um, dtype=np.float64)
-    rho_w, mu_w, temp_k = _fluid(params, fluid)
-    with np.errstate(all="ignore"):
-        k = _kernel(ri_um, rj_um, _brownian_coef(temp_k, mu_w), _shear(params, rho_w, mu_w),
-                    _settling(params, ri_um, rho_w, mu_w), _settling(params, rj_um, rho_w, mu_w))
-    return _out(np.where((ri_um > 0.0) & (rj_um > 0.0), k, 0.0))
-
-
-def _nucleation_rate(params, omega):
+def nucleation_rate(params, omega):
+    """Number nucleation rate [#/m^3/s] (power or CNT law; 0 for the induction law)."""
     omega = np.asarray(omega, dtype=np.float64)
     J = np.zeros(omega.shape)
     if params.J0_nuc <= 0.0 or params.nuc_law == nuc_law_induction:
@@ -146,27 +111,6 @@ def _nucleation_rate(params, omega):
             drive = omega - 1.0
             val = params.J0_nuc * np.power(drive, params.gamma_nuc)
     return np.where(on, val, J)
-
-
-def nucleation_rate(params, omega):
-    """Number nucleation rate [#/m^3/s] (power or CNT law; 0 for the induction law)."""
-    return float(_nucleation_rate(params, np.float64(omega)))
-
-
-def dissolution_rate(params, omega):
-    """Area-normalized rate [mol/m^2/s] (floats or arrays)."""
-    if params.allow_growth:
-        return params.k_diss * (1.0 - omega)
-    x = 1.0 - omega
-    if np.ndim(x) == 0:
-        return params.k_diss * (x if x > 0.0 else 0.0)
-    return params.k_diss * np.where(x > 0.0, x, 0.0)
-
-
-def radius_tendency(params, omega):
-    """Shrinking-core: dt r [um/s] = -R(Omega) * Vm * 1e6 (floats or arrays)."""
-    R = dissolution_rate(params, omega)
-    return -R * params.vm * 1.0e6
 
 
 def find_bin(bins, r_um):
@@ -210,21 +154,13 @@ def compute_tendencies(params, grid, bins, state, tend, omega, fluid):
     fragmentation and aggregation. Size advection is not included; see
     remap_size_advection.
     """
-    for name in ("Bn_vert", "Bn_frag", "Bn_agg", "Bn_src",
-                 "dM_vert", "dM_frag", "dM_agg", "dM_src"):
+    for name in ("dM_vert", "dM_frag", "dM_agg", "dM_src"):
         getattr(tend, name)[...] = 0.0
 
-    dr = (bins.r_hi - bins.r_lo)[None, :]
     dN_vert = compute_sinking(params, grid, bins, state, tend, fluid)
     dN_frag = compute_fragmentation(params, bins, state, tend, fluid)
     dN_agg = compute_aggregation(params, bins, state, tend, fluid)
     dN_src = compute_nucleation(params, bins, state, tend, omega)
-
-    # Bn diagnostics: number tendency per unit radius [#/m^3/um/s]
-    tend.Bn_vert[...] = dN_vert / dr
-    tend.Bn_frag[...] = dN_frag / dr
-    tend.Bn_agg[...] = dN_agg / dr
-    tend.Bn_src[...] = dN_src / dr
 
     tend.dNdt[...] = dN_vert + dN_frag + dN_agg + dN_src
     tend.dMdt[...] = tend.dM_vert + tend.dM_frag + tend.dM_agg + tend.dM_src
@@ -232,7 +168,7 @@ def compute_tendencies(params, grid, bins, state, tend, omega, fluid):
 
 def layer_settling(params, bins, fluid):
     """Settling speed [m/s] of each bin's centre radius in each layer, (n_layers, n_bins)."""
-    return _settling(params, bins.r[None, :], fluid.rho_w[:, None], fluid.mu_w[:, None])
+    return settling_velocity(params, bins.r[None, :], fluid.rho_w[:, None], fluid.mu_w[:, None])
 
 
 def compute_sinking(params, grid, bins, state, tend, fluid):
@@ -251,7 +187,6 @@ def compute_sinking(params, grid, bins, state, tend, fluid):
     inM[1:, :] = FM[:-1, :]
     dz = grid.dz[:, None]
     tend.dM_vert[...] = (inM - FM) / dz
-    tend.export_N_rate = float(FN[-1, :].sum())
     tend.export_M_rate = float(FM[-1, :].sum())
     return (inN - FN) / dz
 
@@ -288,15 +223,14 @@ def remap_size_advection(params, bins, state, h, drdt):
     particles growing past r_max stay in the largest bin. Needs delta no
     larger than the narrowest bin (cfl_substeps ensures half of it).
 
-    Returns (dissolved_M, dissolved_N), each (n_layers,): mass returned to the
-    solution [g/m^3] (negative for net growth) and number dissolved through
-    r_min [#/m^3].
+    Returns the mass returned to the solution, (n_layers,) [g/m^3] (negative
+    for net growth).
     """
     nl, nb = state.N.shape
     delta = np.broadcast_to(drdt, (nl,)) * h  # (nl,) um
     N, M = state.N, state.M
     if not np.any(delta != 0.0):
-        return np.zeros(nl), np.zeros(nl)
+        return np.zeros(nl)
     M_before = M.sum(axis=1)
     cm, alpha = params.cm, params.alpha
     lo = np.broadcast_to(bins.r_lo[None, :], (nl, nb))
@@ -347,7 +281,6 @@ def remap_size_advection(params, bins, state, h, drdt):
 
     N_new = np.zeros((nl, nb))
     M_new = np.zeros((nl, nb))
-    diss_N = np.zeros(nl)
     # Fitted cells: what stays, and what moves up or down a bin.
     N_new += np.where(fit, N_st, 0.0)
     M_new += np.where(fit, M_st, 0.0)
@@ -359,11 +292,10 @@ def remap_size_advection(params, bins, state, h, drdt):
     M_new[:, 1:] += M_up[:, :-1]
     N_new[:, :-1] += N_dn[:, 1:]
     M_new[:, :-1] += M_dn[:, 1:]
-    diss_N += N_dn[:, 0]  # shrank below r_min: dissolved (their mass leaves M)
+    # What shrank below r_min (column 0 of N_dn and M_dn) has dissolved.
     # Single-packet cells.
     gone = pkt & (d < 0.0) & (r_new < bins.r_lo[0])  # only shrinking particles dissolve
     keep = pkt & ~gone
-    diss_N += np.where(gone, N, 0.0).sum(axis=1)
     M_pkt = np.where(keep, N * mass_of(r_new), 0.0)
     for k in range(nl):
         cols = np.nonzero(keep[k])[0]
@@ -377,29 +309,15 @@ def remap_size_advection(params, bins, state, h, drdt):
 
     state.N = N_new
     state.M = M_new
-    return M_before - M_new.sum(axis=1), diss_N
-
-
-def apply_size_advection(params, bins, state, tend, h, drdt):
-    """Fit the spectrum, remap by one substep h, and record size-advection diagnostics."""
-    N0, M0 = state.N.copy(), state.M.copy()
-    diss_M, diss_N = remap_size_advection(params, bins, state, h, drdt)
-    dr = (bins.r_hi - bins.r_lo)[None, :]
-    tend.Bn_remin[...] = (state.N - N0) / h / dr
-    tend.dM_remin[...] = (state.M - M0) / h
-    tend.diss_M_rate = diss_M / h
-    tend.diss_N_rate = diss_N / h
-    tend.Bn[...] = (tend.Bn_vert + tend.Bn_remin + tend.Bn_frag +
-                    tend.Bn_agg + tend.Bn_src)
-    return diss_M, diss_N
+    return M_before - M_new.sum(axis=1)
 
 
 def compute_fragmentation(params, bins, state, tend, fluid):
     """Binary equal-split breakup of bin j into two daughters at least one bin down.
 
-    Breakup rate b_j N_j [#/m^3/s], b_j per layer from the layer's shear rate; each breakup removes one parent of the
-    bin's mean mass and adds two daughters carrying that mass. Bin 0 has no
-    smaller bin and does not fragment.
+    Breakup rate b_j N_j [#/m^3/s], b_j per layer from the layer's shear
+    rate; each breakup removes one parent of the bin's mean mass and adds two
+    daughters carrying that mass. Bin 0 has no smaller bin and does not fragment.
     """
     nl, nb = state.N.shape
     dN = np.zeros((nl, nb))
@@ -407,7 +325,7 @@ def compute_fragmentation(params, bins, state, tend, fluid):
         return dN
     two_cbrt = 2.0 ** (1.0 / 3.0)
     for j in range(nb):
-        bj = np.broadcast_to(breakup_frequency(params, bins.r[j], fluid), (nl,))
+        bj = np.broadcast_to(breakup_frequency(params, bins.r[j], fluid.rho_w, fluid.mu_w), (nl,))
         if not np.any(bj > 0.0):
             continue
         idx = find_bin(bins, float(bins.r[j]) / two_cbrt)
@@ -429,9 +347,9 @@ def compute_aggregation(params, bins, state, tend, fluid):
 
     Collisions between bins i <= j occur at alpha*beta_ij*N_i*N_j (halved for
     i == j), beta_ij per layer from the layer's water (temperature and
-    viscosity for Brownian motion, shear rate, settling speeds). Each removes one particle (of the bin's mean mass) from each
-    parent bin and adds one product, carrying both masses, to the bin of
-    radius (r_i^3 + r_j^3)^(1/3).
+    viscosity for Brownian motion, shear rate, settling speeds). Each
+    removes one particle (of the bin's mean mass) from each parent bin and
+    adds one product, carrying both masses, to the bin of radius (r_i^3 + r_j^3)^(1/3).
     """
     nl, nb = state.N.shape
     dN = np.zeros((nl, nb))
@@ -441,12 +359,12 @@ def compute_aggregation(params, bins, state, tend, fluid):
     N, M = state.N, state.M
     dM = tend.dM_agg
     br = _brownian_coef(fluid.temp_k, fluid.mu_w)  # (nl,)
-    G = _shear(params, fluid.rho_w, fluid.mu_w)  # (nl,)
+    G = shear_rate(params, fluid.rho_w, fluid.mu_w)  # (nl,)
     ws = layer_settling(params, bins, fluid)  # (nl, nb)
     for i in range(nb):
         ri = float(bins.r[i])
         for j in range(i, nb):
-            k = a * _kernel(ri, float(bins.r[j]), br, G, ws[:, i], ws[:, j])  # (nl,)
+            k = a * collision_kernel(ri, float(bins.r[j]), br, G, ws[:, i], ws[:, j])  # (nl,)
             if not np.any(k > 0.0):
                 continue
             rj = float(bins.r[j])
@@ -475,15 +393,13 @@ def compute_nucleation(params, bins, state, tend, omega):
     """J(omega) new particles of radius r_nuc into the bin containing r_nuc; omega is (n_layers,)."""
     nl, nb = state.N.shape
     dN = np.zeros((nl, nb))
-    tend.nuc_N_rate = np.zeros(nl)
     tend.nuc_M_rate = np.zeros(nl)
     if params.J0_nuc <= 0.0 or nb < 1:
         return dN
     inuc = find_bin(bins, params.r_nuc)
-    J = np.broadcast_to(_nucleation_rate(params, omega), (nl,)).copy()
+    J = np.broadcast_to(nucleation_rate(params, omega), (nl,)).copy()
     m_nuc = params.cm * params.r_nuc ** params.alpha
     dN[:, inuc] = J
     tend.dM_src[:, inuc] = J * m_nuc
-    tend.nuc_N_rate = J
     tend.nuc_M_rate = J * m_nuc
     return dN

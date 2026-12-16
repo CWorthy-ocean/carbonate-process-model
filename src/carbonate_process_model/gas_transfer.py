@@ -13,8 +13,9 @@ smooth one, used only by Liss & Merlivat below 3.6 m/s).
 
 `piston_model` (the wind relation) is chosen by name from `GAS_TRANSFER_MODELS`
 below, the one list of every option. The default is `DEFAULT_GAS_TRANSFER`,
-Wanninkhof (2014), as MARBL uses. KEI's option numbers work too. A box run
-records the one it used in its `gas_transfer` output column.
+Wanninkhof (2014), as MARBL uses. KEI's option numbers work too. A run
+records the one it used: the box in its `gas_transfer` output column, the
+water column in its output's attributes.
 
 Ported from KEI's `aed_gas_piston_velocity` (reference_fortran/kei_CO2.f90),
 keeping its option numbers. Changes from it: the default is Wanninkhof (2014),
@@ -28,7 +29,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 _ROUGH_LENGTH = 0.000114  # m, momentum roughness length for the wind-height correction
 _CM_PER_H = 1.0 / 3.6e5  # m/s per cm/h
@@ -96,7 +97,8 @@ def piston_velocity(
 ) -> float:
     """CO2 transfer velocity, m/s, for wind speed `wind` (m/s) measured at
     height `wshgt` (m), at `temp` (degC) and `sal`. `piston_model`: a name (or
-    KEI number) from `GAS_TRANSFER_MODELS`. Temperature and salinity are clamped to the Schmidt fit's range, 0-38 degC and 0-75."""
+    KEI number) from `GAS_TRANSFER_MODELS`. Temperature and salinity are
+    clamped to the Schmidt fit's range, 0-38 degC and 0-75."""
     temp = min(max(temp, 0.0), 38.0)
     sal = min(max(sal, 0.0), 75.0)
     u10 = wind * math.log(10.0 / _ROUGH_LENGTH) / math.log(wshgt / _ROUGH_LENGTH)  # log-profile to 10 m

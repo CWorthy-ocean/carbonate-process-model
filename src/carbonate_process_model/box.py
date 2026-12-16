@@ -1,5 +1,7 @@
 """The carbonate box model: a well-mixed box of seawater stepped through time.
 
+The box has no depth; column.py is the same model with layers.
+
 Each step of `dt` seconds (default 15 min), `CarbonateBoxModel.run` does, in order:
 
   1. forcing   take this hour's forcing (temperature, wind, ...; a forced
@@ -42,7 +44,7 @@ population of equal spheres per mineral, nucleating by an induction time and
 lost at a fitted first-order rate. `particles=` (`coupling.SizeResolvedParticles`)
 is the particles model: a size spectrum per mineral that nucleates, grows, dissolves,
 aggregates, fragments and sinks out of the box; it also takes solid doses.
-See the README's "Particles" section for when to use which.
+See the README for examples of both.
 
 The coupler (`self.particles`, a `coupling.SizeResolvedParticles`) is called
 only here: `reset` at the start of `run` (and `population`, to check each solid dose's target),
@@ -56,85 +58,21 @@ Without `particles=` none of these is called.
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, replace
-from typing import Sequence
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 
 import numpy as np
 import pandas as pd
 
-from .gas_transfer import DEFAULT_GAS_TRANSFER, gas_transfer_name, piston_velocity
-from .kinetics import MineralKinetics, integrate
 from .chemistry.base import (
     MMOL_M3_PER_MOL_KG, REAGENTS, T0_KELVIN, Solver, reagent_changes, seawater_mol_kg, solve_near,
 )
+from .doses import Dose, divides, schedule_doses
+from .forcing import hourly_value
+from .gas_transfer import DEFAULT_GAS_TRANSFER, gas_transfer_name, piston_velocity
+from .kinetics import MineralKinetics, integrate
 
 _SECONDS_PER_DAY = 86400.0
-
-def _divides(a: float, b: float) -> bool:
-    """Whether `b` is a whole multiple of `a` (to rounding)."""
-    ratio = b / a
-    return abs(ratio - round(ratio)) < 1e-9 * max(1.0, abs(ratio))
-
-
-def _hourly(row, name, default):
-    """`row[name]` if forcing supplies it for this hour, else `default`."""
-    if row is None:
-        return default
-    value = row.get(name)
-    return value if pd.notna(value) else default
-
-
-@dataclass(frozen=True)
-class Dose:
-    """`moles_per_kg` (mol per kg seawater) of `reagent` added from
-    `start_hour` (hours since the run began) at a constant rate over
-    `duration_hours`, in equal parts each step; `duration_hours=0` adds it
-    all in one step (see `Solver.dose`). A reagent not in `base.REAGENTS`
-    needs `alk_equiv` (and `dic_equiv` if it adds carbon), the whole dose's
-    ALK and DIC in mmol/m^3.
-
-    With `particles` (a `particles.SizeDistribution`) the reagent is added as
-    solid particles of that size to the model's `particles` populations
-    (`population` names one; by default the only one of that mineral). It
-    then changes ALK, DIC and the cations only as it dissolves, and is not
-    counted in `alk_dose`. Without it, the reagent dissolves at once.
-
-    `depth_range` (top, bottom; m) is for `CarbonateColumnModel` only: where in
-    the column the dose goes, mixed evenly at `moles_per_kg` through that
-    range. By default, the mixed layer."""
-
-    start_hour: float
-    reagent: str
-    moles_per_kg: float
-    duration_hours: float = 0.0
-    alk_equiv: float | None = None
-    dic_equiv: float = 0.0
-    particles: object = None  # particles.SizeDistribution
-    population: str | None = None
-    depth_range: tuple[float, float] | None = None
-
-
-def schedule_doses(doses: Sequence[Dose], dt: float, particles=None) -> dict[int, list[Dose]]:
-    """Each dose split into equal parts, one per step of `dt` s it spans, keyed by
-    step. `particles`: the model's `SizeResolvedParticles`, which a solid dose needs."""
-    doses_by_step: dict[int, list[Dose]] = {}
-    for d in doses:
-        if d.particles is not None:
-            if particles is None:
-                raise ValueError(f"dose of {d.reagent} has particles but the model has no particles=.")
-            particles.population(d.population or d.reagent)  # raises if there is no match
-        if not _divides(dt, d.start_hour * 3600.0) or (
-                d.duration_hours and not _divides(dt, d.duration_hours * 3600.0)):
-            raise ValueError(f"dose starting at hour {d.start_hour} for {d.duration_hours} h "
-                             f"doesn't fall on steps of dt={dt} s.")
-        parts = max(1, round(d.duration_hours * 3600.0 / dt))
-        first_step = round(d.start_hour * 3600.0 / dt)
-        for k in range(parts):
-            doses_by_step.setdefault(first_step + k, []).append(
-                replace(d, moles_per_kg=d.moles_per_kg / parts,
-                        alk_equiv=None if d.alk_equiv is None else d.alk_equiv / parts,
-                        dic_equiv=d.dic_equiv / parts))
-    return doses_by_step
 
 
 @dataclass
@@ -202,7 +140,7 @@ class CarbonateBoxModel:
         for size-resolved particles (the particles model). See the module docstring."""
         if dilution < 0.0:
             raise ValueError(f"dilution is a rate and must be >= 0, not {dilution}.")
-        if dt <= 0.0 or not (_divides(dt, 3600.0) or _divides(3600.0, dt)):
+        if dt <= 0.0 or not (divides(dt, 3600.0) or divides(3600.0, dt)):
             raise ValueError(f"dt must divide an hour or be a whole number of hours, not {dt} s.")
         self.solver = solver
         self.forcing = forcing
@@ -218,7 +156,7 @@ class CarbonateBoxModel:
 
     def run(
         self,
-        days: int,
+        days: float,
         dic0: float,
         alk: float,
         temp: float,
@@ -261,7 +199,7 @@ class CarbonateBoxModel:
         of the step. With `particles`, each also has the `particles_<population>_*`
         columns of `SizeResolvedParticles.record` at the start of the step.
         """
-        if not _divides(self.dt, days * _SECONDS_PER_DAY):
+        if not divides(self.dt, days * _SECONDS_PER_DAY):
             raise ValueError(f"dt={self.dt} s doesn't divide {days} days into whole steps.")
         if any(d.depth_range is not None for d in doses):
             raise ValueError("depth_range places a dose in a water column (CarbonateColumnModel); the box has no depth.")
@@ -323,16 +261,16 @@ class CarbonateBoxModel:
 
     def _conditions(self, row, c: dict) -> _Hour:
         """The hour's forcing row (or None) over `run()`'s constants `c`."""
-        sal = _hourly(row, "sal", c["sal"])
+        sal = hourly_value(row, "sal", c["sal"])
         background = seawater_mol_kg(sal, mg=c["mg"], ca=c["ca"])
         return _Hour(
-            temp=_hourly(row, "temp", c["temp"]), sal=sal, wind=_hourly(row, "wind", c["wind"]),
-            po4=_hourly(row, "po4", c["po4"]), sio3=_hourly(row, "sio3", c["sio3"]),
-            atm_co2=_hourly(row, "atm_co2", c["atm_co2"]),
-            atm_pressure=_hourly(row, "atm_pressure", c["atm_pressure"]), b=c["b"],
-            forced_dic=_hourly(row, "dic", None), forced_alk=_hourly(row, "alk", None),
-            dic_background=_hourly(row, "dic_background", c["dic_background"]),
-            alk_background=_hourly(row, "alk_background", c["alk_background"]),
+            temp=hourly_value(row, "temp", c["temp"]), sal=sal, wind=hourly_value(row, "wind", c["wind"]),
+            po4=hourly_value(row, "po4", c["po4"]), sio3=hourly_value(row, "sio3", c["sio3"]),
+            atm_co2=hourly_value(row, "atm_co2", c["atm_co2"]),
+            atm_pressure=hourly_value(row, "atm_pressure", c["atm_pressure"]), b=c["b"],
+            forced_dic=hourly_value(row, "dic", None), forced_alk=hourly_value(row, "alk", None),
+            dic_background=hourly_value(row, "dic_background", c["dic_background"]),
+            alk_background=hourly_value(row, "alk_background", c["alk_background"]),
             ca_background=background["Ca"] * MMOL_M3_PER_MOL_KG,
             mg_background=background["Mg"] * MMOL_M3_PER_MOL_KG)
 
