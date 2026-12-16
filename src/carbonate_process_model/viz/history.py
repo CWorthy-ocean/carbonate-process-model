@@ -38,6 +38,8 @@ class History:
         dz = ds.layer_thickness.values
         profiles = {n: ds[n].values for n in ds if ds[n].dims == ("time", "depth")}
         series = {"co2_uptake": ds.uptake.values, "mixed_layer_depth": ds.mixed_layer_depth.values}
+        for p in ds.population.values:  # mol/m^2 that has left through the bottom so far
+            series[f"sunk_{p}"] = ds.particle_export.sel(population=p).values / 1e3
         doses = []
         if "dose_time" in ds:
             population_of = dict(zip(ds.mineral.values, ds.population.values))

@@ -12,11 +12,14 @@ right, then the alkalinity panel below.
      (DOT_DECADES below the run's largest to the largest), colour by mineral;
   3. particulate mineral per layer (mmol/m^3), one line per mineral;
      Panels 1 and 3 keep the first frame's profiles as wide, faint lines;
+     under it, if recorded: the total of each mineral that has sunk out of the
+     bottom so far (mol/m^2), on a scale of the most solid the run ever held;
   4. on top, if recorded: the cumulative CO2 uptake (mmol/m^2);
   5. below: the change in the column's ALK since the start (mol/m^2), with each
      dose as a bar (mol of mineral per m^2). Both mark the current time.
 The profiles read from History.profiles: "alk", "ph", "omega_<mineral>" and
-"kz" (for the mixed-layer line, without the series "mixed_layer_depth"); series "co2_uptake". Each is optional.
+"kz" (for the mixed-layer line, without the series "mixed_layer_depth"); series "co2_uptake" and
+"sunk_<mineral>". Each is optional.
 """
 
 import numpy as np
@@ -176,6 +179,28 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
     if mld is not None:
         for ax in (ax_ph, ax_part):
             ax.axhline(mld, color="0.5", lw=0.8, ls="--")
+
+    # under 3: what has sunk out of the bottom so far, one bar per mineral
+    sunk = {m: h.series[f"sunk_{m}"] for m in h.minerals if f"sunk_{m}" in h.series}
+    if sunk:
+        box = ax_part.get_position()
+        ax_sunk = fig.add_axes([box.x0, 0.244, box.width, 0.05])
+        held = (mol * h.dz[None, None, :]).sum(axis=-1) / 1e3  # (nf, n_min) mol/m^2 in the column
+        most = max(float((held[:, h.minerals.index(m)] + s).max()) for m, s in sunk.items())
+        for i, (name, s) in enumerate(sunk.items()):
+            ax_sunk.barh(i, s[frame], height=0.7, color=_color(name, h.minerals.index(name)))
+            total = float(s[frame])
+            amount = ("0" if total < 1e-6 else "<0.001" if total < 1e-3 else f"{total:.2g}" if total < 1.0
+                      else f"{total:.1f}")
+            ax_sunk.text(1.03, i, f"{name.split('_')[0]}\n{amount}", transform=ax_sunk.get_yaxis_transform(), fontsize=7.5,
+                         va="center", linespacing=0.95)
+        ax_sunk.set_xlim(0.0, most or 1.0)
+        ax_sunk.set_ylim(len(sunk) - 0.5, -0.5)
+        ax_sunk.set_yticks([])
+        ax_sunk.tick_params(labelsize=8)
+        ax_sunk.set_xlabel("total sunk out of the bottom (mol/m²)", fontsize=9)
+        ax_sunk.grid(alpha=0.25, axis="x")
+        ax_sunk.set_axisbelow(True)
 
     days = h.t / 86400.0
 
