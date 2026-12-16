@@ -121,7 +121,7 @@ class ParticleColumn:
     params (a Params, default Params()) sets the physics the minerals share:
     the settling prefactor cw, turbulence, fragmentation and aggregation.
     Each Mineral overrides the particle fields (density, mass law, molar
-    volume, nucleation); its rate law replaces k_diss. The water's density,
+    volume, nucleation); its rate law sets growth and dissolution. The water's density,
     viscosity and temperature come from the chemistry's temp_c and salt at
     each step.
     """
@@ -415,7 +415,7 @@ class ParticleColumn:
                 advance_column(p, self.grid, self.bins, ss, tend, budget, float(dt),
                                omegas[i], drdt, fluid)
             except ParticleError as e:
-                raise ParticleError(e.code, f"{m.name}: {e.detail}") from e
+                raise ParticleError(f"{m.name}: {e}") from e
             update_spectrum_from_nm(p, self.bins, ss)
             new_N[i] = ss.N
             new_M[i] = ss.M

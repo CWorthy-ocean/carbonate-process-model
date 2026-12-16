@@ -16,14 +16,7 @@ import sys
 
 import numpy as np
 
-from .errors import ParticleError
-
 _MAX_ITER = 60
-
-
-def _f(x):
-    """0-d / size-1 array -> Python float."""
-    return float(np.asarray(x).reshape(-1)[0])
 
 
 # ---------------------------------------------------------------- elementwise
@@ -50,16 +43,6 @@ def _spectrum_n(n0, r, r0, beta):
     with np.errstate(all="ignore"):
         n = n0 * np.power(r / r0, -beta)
     return np.where((r <= 0.0) | (r0 <= 0.0), 0.0, n)
-
-
-def _integrate_N(n0, beta, r0, ri, rf):
-    # Eq. (6)
-    return n0 * np.power(r0, beta) * _integrate_power(ri, rf, -beta)
-
-
-def _integrate_M(n0, beta, r0, cm, alpha, ri, rf):
-    # Eq. (7)
-    return n0 * cm * np.power(r0, beta - alpha) * _integrate_power(ri, rf, alpha - beta)
 
 
 def n0_beta_from_nm_array(params, ri, rf, N, M, return_fallback=False):
@@ -153,46 +136,6 @@ def n0_beta_from_nm_array(params, ri, rf, N, M, return_fallback=False):
     return (n0, beta, ok, fallback) if return_fallback else (n0, beta, ok)
 
 
-# ----------------------------------------------------------- scalar API
-
-def particle_mass(cm, r, alpha):
-    """m(r) = cm r^alpha [g], r in um."""
-    return cm * r ** alpha
-
-
-def spectrum_n(n0, r, r0, beta):
-    """n(r) = n0 (r/r0)^-beta, Eq. (5)."""
-    return _f(_spectrum_n(np.float64(n0), np.float64(r), np.float64(r0), np.float64(beta)))
-
-
-def integrate_N(n0, beta, r0, ri, rf):
-    """N over [ri, rf], Eq. (6)."""
-    return _f(_integrate_N(np.float64(n0), np.float64(beta), np.float64(r0),
-                           np.float64(ri), np.float64(rf)))
-
-
-def integrate_M(n0, beta, r0, cm, alpha, ri, rf):
-    """M over [ri, rf], Eq. (7)."""
-    return _f(_integrate_M(np.float64(n0), np.float64(beta), np.float64(r0),
-                           np.float64(cm), np.float64(alpha),
-                           np.float64(ri), np.float64(rf)))
-
-
-def nm_from_n0_beta(params, ri, rf, n0, beta):
-    """(N, M) in the bin [ri, rf] for the spectrum (n0, beta)."""
-    N = integrate_N(n0, beta, params.r0, ri, rf)
-    M = integrate_M(n0, beta, params.r0, params.cm, params.alpha, ri, rf)
-    return N, M
-
-
-def n0_beta_from_nm(params, ri, rf, N, M):
-    """(n0, beta) fitted to one bin's (N, M); ParticleError(SPECTRUM) if no fit is possible."""
-    n0, beta, ok = n0_beta_from_nm_array(params, ri, rf, N, M)
-    if not ok.reshape(-1)[0]:
-        raise ParticleError(ParticleError.SPECTRUM, f"N={N}, M={M} in [{ri}, {rf}]")
-    return _f(n0), _f(beta)
-
-
 # ----------------------------------------------------------- state routines
 
 def update_spectrum_from_nm(params, bins, state):
@@ -209,18 +152,3 @@ def update_spectrum_from_nm(params, bins, state):
     # mean mass no power law in the bin can reproduce (failed or fell back
     # to beta_init) is flagged; size advection moves it as one packet.
     state.fit_failed = (bad | fallback) & (state.N > 0.0) & (state.M > 0.0)
-
-
-def init_state_from_spectrum(params, bins, state):
-    """Cold start: uniform (n0_init, beta_init) in all layers -> N, M, n."""
-    shape = (state.n_layers, state.n_bins)
-    state.n0 = np.full(shape, params.n0_init)
-    state.beta = np.full(shape, params.beta_init)
-    ri = bins.r_lo[None, :]
-    rf = bins.r_hi[None, :]
-    state.N = np.broadcast_to(
-        _integrate_N(state.n0, state.beta, params.r0, ri, rf), shape).copy()
-    state.M = np.broadcast_to(
-        _integrate_M(state.n0, state.beta, params.r0, params.cm, params.alpha, ri, rf),
-        shape).copy()
-    state.nr = _spectrum_n(state.n0, bins.r[None, :], params.r0, state.beta)

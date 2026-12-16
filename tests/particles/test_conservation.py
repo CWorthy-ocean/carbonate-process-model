@@ -10,26 +10,21 @@ import math
 import numpy as np
 import pytest
 
-from particle_setup import make_column, physics_off
+from particle_setup import (OMEGA_OVER, OMEGA_UNDER, RunParams, make_column, physics_off, radius_tendency,
+                            run_column, start_from_spectrum)
+from carbonate_process_model.particles import RateLaw, brucite
 from carbonate_process_model.particles import constants as C
 from carbonate_process_model.particles.seawater import fluid_from_ts
-from carbonate_process_model.particles.solver import builtin_omega_drdt, cfl_substeps, alloc_state, default_params, solve_column
-from carbonate_process_model.particles.processes import dissolution_rate, radius_tendency
-from carbonate_process_model.particles.spectrum import init_state_from_spectrum
-from carbonate_process_model.particles.types import Budget, State, Tendency
-
-PH_UNDER = 8.1  # brucite Omega ~ 0.001 at Mg 53 mol/m^3, 15 C, S 35
-PH_OVER = 10.0  # Omega ~ 6
+from carbonate_process_model.particles.solver import cfl_substeps
+from carbonate_process_model.particles.types import State, Tendency
 
 
-def run(params, grid, env, bins, state=None):
+def run(params, grid, water, bins, state=None):
     state = state or State()
-    tend, budget = Tendency(), Budget()
     if state.N is None:
-        alloc_state(state, grid.n_layers, bins.n_bins)
-        init_state_from_spectrum(params, bins, state)
+        start_from_spectrum(params, bins, state, grid.n_layers)
     M0 = state.M.sum(axis=1).copy()
-    solve_column(params, grid, env, bins, state, tend, budget)
+    budget = run_column(params, grid, water, bins, state, Tendency())
     assert np.all(state.N >= 0.0) and np.all(state.M >= 0.0)
     return state, budget, M0
 
@@ -69,14 +64,15 @@ def assert_means_in_bins(params, bins, state, top_extra=0.0):
 
 def test_geometric_mass_matches_surface_rate():
     """Mass lost per particle from dr/dt equals rate x area x molar mass."""
-    params = default_params()
-    assert params.cm == pytest.approx(4.0 / 3.0 * math.pi * 2.30e-12, rel=1e-12)
-    omega = 0.3
+    mineral = brucite(rate_law=RateLaw(k_p25=1e-8, k_n25=1e-8))
+    assert mineral.cm == pytest.approx(4.0 / 3.0 * math.pi * 2.30e-12, rel=1e-12)
+    omega, ph, temp_c = 0.3, 8.1, 15.0
     r_um = 7.0
-    drdt = radius_tendency(params, omega)  # um/s
-    dmdt = params.cm * 3.0 * r_um ** 2 * drdt  # g/s per particle
+    drdt = float(mineral.radius_tendency(omega, ph, temp_c))  # um/s
+    dmdt = mineral.cm * 3.0 * r_um ** 2 * drdt  # g/s per particle
     area = 4.0 * math.pi * (r_um * 1e-6) ** 2  # m^2
-    expected = -dissolution_rate(params, omega) * area * C.mw_brucite * 1e3  # g/s
+    rate = float(mineral.rate_law.surface_rate(omega, 10.0 ** -ph, temp_c + 273.15))  # mol/m^2/s
+    expected = -rate * area * C.mw_brucite * 1e3  # g/s
     assert dmdt == pytest.approx(expected, rel=1e-12)
 
 
@@ -84,7 +80,7 @@ def test_geometric_mass_matches_surface_rate():
 
 @pytest.mark.parametrize("process", ["frag", "agg"])
 def test_internal_processes_conserve_mass(process):
-    params, grid, env, bins = make_column(PH_UNDER)
+    params, grid, water, bins = make_column(OMEGA_UNDER)
     physics_off(params)
     if process == "frag":
         params.b0_frag = 1.0
@@ -94,10 +90,9 @@ def test_internal_processes_conserve_mass(process):
         params.n0_init = 1e9  # dense enough to aggregate within a day
     params.dt, params.n_steps = 3600.0, 24
     state = State()
-    alloc_state(state, 1, bins.n_bins)
-    init_state_from_spectrum(params, bins, state)
+    start_from_spectrum(params, bins, state, 1)
     M_bins0 = state.M.copy()
-    state, budget, M0 = run(params, grid, env, bins, state)
+    state, budget, M0 = run(params, grid, water, bins, state)
     # Exact apart from the reported clipping of near-empty bins, which is tiny.
     np.testing.assert_allclose(state.M.sum(axis=1), M0 + budget.clipped_M, rtol=1e-12)
     assert budget.clipped_M.sum() <= 1e-10 * M0.sum()
@@ -107,11 +102,11 @@ def test_internal_processes_conserve_mass(process):
 
 def test_complete_dissolution_returns_all_mass():
     """Particles dissolving through r_min hand their mass to the solution."""
-    params, grid, env, bins = make_column(PH_UNDER)
+    params, grid, water, bins = make_column(OMEGA_UNDER)
     physics_off(params)
     params.k_diss = 1e-5  # dr/dt ~ -0.9 um/h: a 50 um particle lasts ~2.3 days
     params.dt, params.n_steps = 3600.0, 24 * 10
-    state, budget, M0 = run(params, grid, env, bins)
+    state, budget, M0 = run(params, grid, water, bins)
     assert state.M.sum() < 1e-6 * M0.sum()
     np.testing.assert_allclose(budget.dissolved_M + state.M.sum(axis=1), M0, rtol=1e-10)
     assert budget.dissolved_N[0] > 0.0
@@ -125,18 +120,17 @@ def test_growth_is_physically_bounded(k_diss):
     Regression: an earlier scheme let a bin's mean size drift out of the bin
     and its mass grow without limit (k_diss = 1e-7 reached 1e29 g/m^3).
     """
-    params, grid, env, bins = make_column(PH_OVER)
+    params, grid, water, bins = make_column(OMEGA_OVER)
     physics_off(params)
     params.k_diss = k_diss
     hours = 72
     params.dt, params.n_steps = 3600.0, hours
     state = State()
-    alloc_state(state, 1, bins.n_bins)
-    init_state_from_spectrum(params, bins, state)
+    start_from_spectrum(params, bins, state, 1)
     N0 = state.N.copy()
-    grown = float(radius_tendency(params, builtin_omega_drdt(params, env)[0][0])) * hours * 3600.0
+    grown = float(radius_tendency(params, OMEGA_OVER)) * hours * 3600.0
     M_max = float((N0 * params.cm * (bins.r_hi[None, :] + grown) ** 3).sum())
-    state, budget, M0 = run(params, grid, env, bins, state)
+    state, budget, M0 = run(params, grid, water, bins, state)
     assert state.N.sum() == pytest.approx(N0.sum(), rel=1e-12)
     assert M0.sum() < state.M.sum() <= M_max
     assert state.N[0, -1] > N0[0, -1]  # particles reached the top bin and stayed
@@ -147,18 +141,18 @@ def test_growth_is_physically_bounded(k_diss):
 
 # ----------------------------------------------------------- full physics
 
-@pytest.mark.parametrize("ph", [PH_UNDER, PH_OVER])
+@pytest.mark.parametrize("omega", [OMEGA_UNDER, OMEGA_OVER])
 @pytest.mark.parametrize("n_layers", [1, 6])
-def test_full_physics_budget_closes(ph, n_layers):
-    params, grid, env, bins = make_column(ph, n_layers=n_layers)
+def test_full_physics_budget_closes(omega, n_layers):
+    params, grid, water, bins = make_column(omega, n_layers=n_layers)
     params.dt, params.n_steps = 3600.0, 12
     params.k_diss = 1e-7
     params.b0_frag = 1e-2
     params.alpha_stick = 0.5
-    state, budget, M0 = run(params, grid, env, bins)
+    state, budget, M0 = run(params, grid, water, bins)
     assert_mass_closes(grid, state, budget, M0)
     assert budget.export_M > 0.0
-    if ph == PH_OVER:
+    if omega > 1.0:
         assert budget.nucleated_M.sum() > 0.0
 
 
@@ -169,12 +163,12 @@ def test_dissolution_with_mixing_processes_is_robust(k_diss):
     Regression: an earlier scheme let a bin's mean size fall below the bin,
     after which step-halving could not converge (ParticleError STEP at hour 59).
     """
-    params, grid, env, bins = make_column(PH_UNDER, n_layers=5, n_bins=20)
+    params, grid, water, bins = make_column(OMEGA_UNDER, n_layers=5, n_bins=20)
     params.k_diss = k_diss
     params.b0_frag = 1e-2
     params.alpha_stick = 0.5
     params.dt, params.n_steps = 3600.0, 72
-    state, budget, M0 = run(params, grid, env, bins)
+    state, budget, M0 = run(params, grid, water, bins)
     assert_mass_closes(grid, state, budget, M0)
     assert_means_in_bins(params, bins, state)
     assert budget.dissolved_M.sum() > 0.0
@@ -182,28 +176,21 @@ def test_dissolution_with_mixing_processes_is_robust(k_diss):
 
 def test_hourly_step_is_substepped_for_sinking():
     """dt = 3600 s on 10 m layers exceeds the sinking CFL for the largest bins."""
-    params, grid, env, bins = make_column(PH_UNDER, n_layers=4)
-    drdt = builtin_omega_drdt(params, env)[1]
-    fluid = fluid_from_ts(env.temp_c, env.salt)
+    params, grid, water, bins = make_column(OMEGA_UNDER, n_layers=4)
+    drdt = radius_tendency(params, water.omega)
+    fluid = fluid_from_ts(water.temp_c, water.salt)
     assert cfl_substeps(params, grid, bins, 3600.0, drdt, fluid) > 1
     params.dt, params.n_steps = 3600.0, 6
-    state, budget, M0 = run(params, grid, env, bins)
+    state, budget, M0 = run(params, grid, water, bins)
     assert budget.n_substeps >= 6 * cfl_substeps(params, grid, bins, 3600.0, drdt, fluid)
     assert_mass_closes(grid, state, budget, M0)
 
 
 def test_single_layer_sinking_is_export():
     """In a one-layer (0-D) box, everything that sinks out is reported as export."""
-    params, grid, env, bins = make_column(PH_UNDER)
+    params, grid, water, bins = make_column(OMEGA_UNDER)
     physics_off(params)
-    params.cw = default_params().cw
+    params.cw = RunParams().cw
     params.dt, params.n_steps = 600.0, 36
-    state, budget, M0 = run(params, grid, env, bins)
+    state, budget, M0 = run(params, grid, water, bins)
     assert budget.export_M == pytest.approx((M0.sum() - state.M.sum()) * grid.dz[0], rel=1e-10)
-
-
-def test_omega_helper_consistency():
-    """Sanity: the chosen pH values straddle saturation."""
-    params, grid, env, bins = make_column([PH_UNDER, PH_OVER], n_layers=2)
-    om = builtin_omega_drdt(params, env)[0]
-    assert om[0] < 1.0 < om[1]

@@ -18,7 +18,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import fields
 from functools import cache, partial
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 import numpy as np
 import pandas as pd

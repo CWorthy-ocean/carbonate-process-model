@@ -1,17 +1,17 @@
-"""The coupler: the box model drives the particles model (size-resolved particles).
+"""The coupler: the box and column models drive the particles model (size-resolved particles).
 
 `SizeResolvedParticles` carries one or more particle populations (brucite,
-calcite, aragonite) in a `particles.ParticleColumn` of a single layer as deep
-as the box. Each model step, after the carbonate system is solved, the
-particles grow, dissolve, nucleate, fragment, aggregate and sink for `dt`
-with the saturation states held fixed; what they release or take up goes
-back into the box's DIC, ALK, Ca and Mg. Particles that sink out of the layer
-leave the box (export). This is operator splitting, as ROMS drives MARBL, and
-The particles model is meant to be driven the same way there.
+calcite, aragonite) in a `particles.ParticleColumn`: a single layer as deep as
+the box, or the column model's layers. Each step, after the carbonate system
+is solved, the particles grow, dissolve, nucleate, fragment, aggregate and
+sink for `dt` with the saturation states held fixed; what they release or take
+up goes back into each layer's DIC, ALK, Ca and Mg. Particles that sink out of
+the bottom layer leave the model (export). This is operator splitting, as ROMS
+drives MARBL, and the particles model is meant to be driven the same way there.
 
-This module translates between the two: the box model's chemistry, units
+This module translates between the two: the host's chemistry, units
 (mmol/m^3, mol/kg) and mineral data in, the particles model's results out.
-The particles model itself never imports the box model.
+The particles model itself never imports the rest of the package.
 
 Rate constants come from `kinetics.rate_law` (data/rate_parameters.csv) and
 stoichiometry from `chemistry.base.REAGENTS`, so there is one source for both.
@@ -75,9 +75,10 @@ class ParticlePopulation:
     law (`kinetics.InductionTimeAccumulator`) with the mineral's omega_c,
     steepness, tau_ref, n_seed and r_seed from rate_parameters.csv (for
     aragonite, tuned to the Ringham et al. 2024 data: see `kinetics`), or no
-    nucleation if those are blank. `r_seed` must lie within the size bins. Or pass an `InductionTimeAccumulator`
-    (converted to the particles model's units), or a `particles.Nucleation`
-    to use one of the particles model's continuous laws instead.
+    nucleation if those are blank. `r_seed` must lie within the size bins.
+    Or pass an `InductionTimeAccumulator` (converted to the particles model's
+    units), or a `particles.Nucleation` to use one of the particles model's
+    continuous laws instead.
     """
 
     mineral: str
@@ -137,15 +138,16 @@ def particle_mineral(pop: ParticlePopulation):
 
 
 class SizeResolvedParticles:
-    """Particle populations for `CarbonateBoxModel(particles=...)`.
+    """Particle populations for `CarbonateBoxModel` or `CarbonateColumnModel` (`particles=...`).
 
     `r_min`, `r_max` (um) and `n_bins` set the size bins. `settling=False`
-    keeps particles in the box. `params` (a `particles.Params`)
+    stops particles sinking. `params` (a `particles.Params`)
     sets the shared physics: turbulence, fragmentation, aggregation.
 
-    The model calls, each step: `reset` (once per run), `dose` (solid doses),
-    `step` (after the carbonate solve; returns the solute changes), `dilute`
-    and `record`. An instance holds the particles of the run in progress, so
+    Both models call `reset` once per run, then each step `dose` (solid
+    doses) and `dilute`. After the carbonate solve the box calls `step`, which
+    returns its solute changes, and `record` for its output row; the column
+    calls `step_layers` and keeps its own totals and output. An instance holds the particles of the run in progress, so
     give each model its own; don't share one between models run in parallel.
     """
 
@@ -158,13 +160,13 @@ class SizeResolvedParticles:
         self.settling = settling
         self.params = params
         self.minerals = [particle_mineral(p) for p in self.populations]
-        # Set by `reset` at the start of each run: the one-layer particle column,
-        # its particle state (N, M per population and bin) and cumulative totals.
+        # Set by `reset` at the start of each run: the particle column,
+        # its particle state (N, M per population, layer and bin) and cumulative totals.
         self.column = None
         self.state = None
         self.totals = {}
 
-    # ------------------------------------------------------------- setup
+    # ------------------------------------------------ setup
 
     def reset(self, dz) -> None:
         """Start a run with no particles, in a box `dz` m deep or a column of layers `dz` m thick."""
@@ -172,7 +174,7 @@ class SizeResolvedParticles:
         if not self.settling:
             p = replace(p, cw=0.0)
         self.column = particles.ParticleColumn(self.minerals, np.atleast_1d(dz), self.r_min, self.r_max,
-                                     self.n_bins, params=p)
+                                               self.n_bins, params=p)
         self.state = self.column.new_state()
         n = len(self.populations)
         self.totals = {k: np.zeros(n) for k in ("export", "dissolved", "nucleated", "dosed")}

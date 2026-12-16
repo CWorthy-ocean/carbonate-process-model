@@ -43,8 +43,8 @@ cm_default = geometric_cm(rho_brucite_si)
 # Practical Stokes prefactor for ws [m/s] = cw * (rho_p - rho_w) * r_um^2
 cw_stokes_default = (2.0 / 9.0) * grav_si * 1.0e-12 / mu_seawater_si
 
-# Dissolution kinetics (Pokrovsky & Schott 2004; shrinking-core for dt r)
-# Omega = Mg_T OH_T^2 / Ksp*(T,S) (chemistry.py) ; R = k*(1-Omega) [mol/m^2/s] ; dt r = -R*Vm
+# Dissolution kinetics (Pokrovsky & Schott 2004; shrinking-core for dt r):
+# R = k*(1-Omega) [mol/m^2/s] ; dt r = -R*Vm. The default rate law of minerals.brucite().
 vm_brucite = mw_brucite / rho_brucite_si  # m^3/mol
 # Far-from-equilibrium area-normalized rate near seawater pH (order-of-magnitude;
 # Pokrovsky & Schott rates span ~1e-11 to 1e-7 mol/m^2/s over pH 12-3)
@@ -78,6 +78,3 @@ J0_nuc_default = 1.0e4  # #/m^3/s (power) / prefactor A (CNT)
 gamma_nuc_default = 2.0
 B_cnt_default = 20.0  # CNT barrier parameter
 r_nuc_default = 1.0  # um
-
-# Time step default [s]
-dt_default = 3600.0

@@ -12,7 +12,6 @@ is self-contained: run a notebook from its own folder, and a script from anywher
 | `water_column/` | A synthetic water column in the layout of ROMS-MARBL output, and the script that makes it |
 | `blueprint/` | A column run described by one YAML file, in the style of a C-Star blueprint |
 | `ringham2024/` | Fitting precipitation to the Ringham et al. (2024) NaOH experiments, with `MineralKinetics` and with size-resolved particles |
-| `particles_namelist/` | The particles model run on its own from Fortran-style namelists, with its built-in brucite chemistry |
 
 ## tour/
 
@@ -101,13 +100,6 @@ movies/
 - `brucite_slurry_column.yaml` — reproduces the run in `column_movie/movies/brucite_slurry/brucite_slurry_realistic.mp4`:
   `python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml`. About a minute and a half; writes
   `output/brucite_slurry_column.nc`.
-
-## particles_namelist/
-
-- `run_column.py`, `run_ph_gradient.py`, `run_steady_track.py` — the particles model on its own,
-  configured by the namelists and profiles in `input/`, with its built-in brucite chemistry: a basic
-  column; a pH-gradient column with a nucleation pulse (under a minute); 60 days of continuous
-  nucleation with number and mass budgets (15–20 minutes). Each writes to `output/` beside it.
 
 ## summary_figures/
 

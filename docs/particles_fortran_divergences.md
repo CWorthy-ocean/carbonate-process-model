@@ -8,7 +8,10 @@ particles model is coupled with MARBL in ROMS. Add an entry whenever a change
 alters results.
 
 Python names below are the current ones; "Code organization" at the end
-maps them to the Fortran files and routines.
+maps them to the Fortran files and routines. The Python no longer runs
+without a host: `solve_column`, its brucite chemistry and the namelist runs
+were removed (see "Removed from the Python"), and rows that mention them
+describe what the Fortran still has.
 
 ## Mass law
 
@@ -47,7 +50,7 @@ along with per-layer exchange rates with the solution (`diss_M_rate`,
 | Change | Why | Fortran |
 |---|---|---|
 | Each `dt` is split into equal substeps so the sinking Courant number and the size shift per substep (relative to the narrowest bin) stay ≤ 0.5 (`CFL_MAX`). Each substep: Euler for sinking, fragmentation, aggregation and nucleation, then the size-advection remap over the same h | At dt = 3600 s on 10 m layers the 75 µm bin had a Courant number near 5.6, which is unstable | `particles_step`, `particles_solve_column` |
-| A substep that would make any N or M negative (beyond a relative 1e-9) is halved and retried, up to 40 times (`MAX_HALVINGS`); otherwise the step fails with the new code 6 (`SS_ERR_STEP` in Fortran; Python raises `ParticleError(ParticleError.STEP)`) | Before, negatives were silently clipped to zero (`fortran_max0`), destroying mass | same; `ss_constants.F90` |
+| A substep that would make any N or M negative (beyond a relative 1e-9) is halved and retried, up to 40 times (`MAX_HALVINGS`); otherwise the step fails with the new code 6 (`SS_ERR_STEP` in Fortran; Python raises `ParticleError`) | Before, negatives were silently clipped to zero (`fortran_max0`), destroying mass | same; `ss_constants.F90` |
 | Remaining round-off negatives are zeroed and the mass added is reported (`clipped_M`, `clipped_N`) | So the budget still closes | same |
 | Overshoot below zero that is smaller than 1e-12 of the layer's total N or M (`_DUST_TOL`) is zeroed and reported as clipped, without halving | Nearly empty bins next to a dense population lose their few particles to aggregation at several per second. Halving the whole column's substep for them made one 72-hour stress case take 18.6 hours; with the tolerance it takes minutes, and the clipped amount stays below about 1e-10 of the column | same |
 
@@ -79,12 +82,12 @@ along with per-layer exchange rates with the solution (`diss_M_rate`,
 | Settling in layer k: `ws = cw · (mu_w / μ_k) · (ρ_p − ρ_k) · r²`. `Params.cw` stays the prefactor at the reference viscosity `Params.mu_w`, so the default cw = (2/9)·g·10⁻¹²/mu_w becomes exactly (2/9)·g·10⁻¹²/μ_k, and `cw = 0` still switches sinking off | Keeps the namelist's `cw` meaningful and the tests' and hosts' switch | `settling_velocity` |
 | Brownian kernel `(2 k T_k / 3 μ_k)(r_i + r_j)(1/r_i + 1/r_j)`; turbulent shear `G_k = √(ε ρ_k / μ_k)` (ε stays one `Params.eps_turb`), which also sets the breakup frequency; differential settling from each layer's settling speeds. Kernels are computed per layer, as (n_layers,) arrays for each pair of bins | Collision rates follow the water | `collision_kernel`, `compute_aggregation`, `breakup_frequency`, `compute_fragmentation` |
 | `cfl_substeps` uses the fastest settling speed over all layers | The substep must be stable in the warmest (least viscous) layer | `particles_step` |
-| `advance_column(..., drdt, fluid=None)`: `solve_column` builds the fluid from `env.temp_c` and `env.salt`; `ParticleColumn.step` from `ParticleChemistry.temp_c` and the new `ParticleChemistry.salt` (per layer, default 35). With no fluid, the old constant `Params.rho_w`, `mu_w`, `T_kelvin` apply. The namelist's `rho_w`, `mu_w`, `T_kelvin` therefore no longer set the water `solve_column` sees: `mu_w` is the reference viscosity of `cw`, and `rho_w` still converts Mg to mol/kg in the brucite chemistry | Sinking uses the water the host already describes | `ss_core.F90` (`particles_step`, `particles_solve_column`), `ss_io.F90` docs |
+| `advance_column(..., drdt, fluid=None)`: `solve_column` builds the fluid from `env.temp_c` and `env.salt`; `ParticleColumn.step` from `ParticleChemistry.temp_c` and the new `ParticleChemistry.salt` (per layer, default 35). (The fluid is now required.) The namelist's `rho_w`, `mu_w`, `T_kelvin` therefore no longer set the water `solve_column` sees: `mu_w` is the reference viscosity of `cw`, and `rho_w` still converts Mg to mol/kg in the brucite chemistry | Sinking uses the water the host already describes | `ss_core.F90` (`particles_step`, `particles_solve_column`), `ss_io.F90` docs |
 
 ## Host coupling and multiple minerals
 
 These add an interface rather than change existing results: with the
-default brucite and the same Ω, `ParticleColumn` reproduces `solve_column`
+default brucite and the same Ω, `ParticleColumn` reproduced `solve_column`
 exactly.
 
 | Change | Fortran |
@@ -93,8 +96,8 @@ exactly.
 | New `minerals.py`: `Mineral` (molar mass, density, stoichiometry, rate law, nucleation), with `brucite`, `calcite` and `aragonite`. The surface rate law takes the box model's form, growth `k_p (Ω − 1)^n_p` and dissolution `(k_a a_H^order + k_n)(1 − Ω)`, each Arrhenius in temperature, times roughness. The default brucite is the original `k_diss (1 − Ω)` | new module |
 | New `column.py`: `ParticleColumn` carries several minerals (no mixed aggregates), takes `ParticleChemistry` (Ω per mineral, pH, temperature) from the host, and returns `ParticleStepResult` (solute changes in mol/m³ per species, export, diagnostics). Clipped mass is taken from the solution so elements are conserved. `add_particles` adds a dose of solid with a lognormal or per-bin size distribution. Errors raise `ParticleError` | replaces `ss_roms.F90`; the coupling to MARBL in ROMS should follow this interface |
 | `particles_roms.py` (module-level state) is removed; `column.py` replaces it | `ss_roms.F90` |
-| `SSEnv` no longer stores hydroxide (`oh`): nothing read it once Ω came from Ksp*. `hydroxide_from_ph` remains in `chemistry.py` | `ss_types.F90`, `ss_core.F90` (`particles_setup_env`) |
-| Brucite Ω without a host now uses the box model's seawater Ksp*(T, S), calibrated to PHREEQC (`chemistry.py`), computed once per `solve_column` call from the layer's Mg, T, S and pH (which are fixed within a call). The fixed Ksp = 10^-10.4 (a thermodynamic constant applied to total concentrations, which gave an Ω about 14× too large) is removed, with `params.ksp`, its namelist key and `brucite_omega(params, mg, oh)` | `ss_physics.F90` (`brucite_omega`), `ss_constants.F90`, `ss_io.F90` |
+| `SSEnv` no longer stores hydroxide (`oh`): nothing read it once Ω came from Ksp* | `ss_types.F90`, `ss_core.F90` (`particles_setup_env`) |
+| Brucite Ω without a host now uses the box model's seawater Ksp*(T, S), calibrated to PHREEQC (the package's `chemistry.base.brucite_ksp_star`), computed once per `solve_column` call from the layer's Mg, T, S and pH (which are fixed within a call). The fixed Ksp = 10^-10.4 (a thermodynamic constant applied to total concentrations, which gave an Ω about 14× too large) is removed, with `params.ksp`, its namelist key and `brucite_omega(params, mg, oh)` | `ss_physics.F90` (`brucite_omega`), `ss_constants.F90`, `ss_io.F90` |
 | The steady-track experiment's pH profile is raised by 0.53 (now 10.08 at the surface to 8.03 at the bottom), so that with the calibrated Ksp* its surface is again supersaturated (peak Ω 3.7, 56 layers; before, 3.8 and 57). Unchanged, it would be undersaturated everywhere and nothing would nucleate | `input/steady_ph/chem.txt` |
 
 ## Induction-time nucleation
@@ -112,25 +115,32 @@ interface.
 
 | Change | Fortran |
 |---|---|
-| Status codes are replaced by exceptions. `ParticleError(code, detail)` (`errors.py`) is raised when the engine fails or is not set up, and keeps the `SS_ERR_*` values as attributes (`UNINITIALIZED` = 1, `GRID` = 2, `ENV` = 3, `SPECTRUM` = 5, `STEP` = 6; nothing raises `SS_ERR_BINS` = 4, since bad bins raise `ValueError`); bad arguments raise `ValueError`, and `read_input` says which file is missing or which entry is bad. The spectrum fit returns a boolean `ok` mask instead of per-cell codes | `ierr` arguments throughout; `ss_constants.F90` codes |
+| Status codes are replaced by exceptions. `ParticleError` (`errors.py`) is raised when a step fails (the new `SS_ERR_STEP` = 6); bad arguments raise `ValueError`. The spectrum fit returns a boolean `ok` mask instead of per-cell codes | `ierr` arguments throughout; `ss_constants.F90` codes |
 | The bit-level trace (`particles_trace.py`, `SS_TRACE_FILE`), Fortran number formatting (`fortran_format.py`), and the Fortran intrinsic emulators (`fortran_sum`, `fortran_nint`, `stop`, `HUGE`, `TINY`, `particles_free_*`) are removed. State files and printed output use Python formatting: the same numbers, but `1.234500E+00` rather than `0.1235E+01`, and three-digit exponents keep the `E` | `ss_trace.F90`; output formats in `ss_io.F90` and the drivers |
 | `Params()` holds the defaults; `default_params()` returns it | `particles_default_params` |
-| The drivers move to `scripts/` and `particles_main.py` is renamed `run_column.py` | — |
+
+### Removed from the Python
+
+The Python runs only under a host (`ParticleColumn`), so these have no Python
+counterpart any more. They are in the repository's history up to commit `fe25aeb`.
+
+| Removed | Fortran |
+|---|---|
+| `solve_column`, `builtin_omega_drdt`, `setup_env`, `setup_uniform_grid`, `init_state_from_spectrum`, `Env`, and the `Params` fields `dt`, `n_steps`, `n0_init`, `k_diss`, `allow_growth` (each mineral's rate law sets growth and dissolution) | `particles_solve_column`, `SSEnv`, `SSParams` |
+| `particles/chemistry.py`: $K_W$, hydroxide and brucite Ω. The same Ω formula is `omega_brucite` and `brucite_ksp_star` in the package's `chemistry/base.py` | `ss_physics.F90` |
+| `particles/namelist.py` and `examples/particles_namelist/` (the column, pH-gradient and steady-track runs) | `ss_io.F90`, `ss_main.F90`, `run_ph_gradient.F90`, `run_steady_track.F90` |
+| The one-cell spectrum functions (`nm_from_n0_beta`, `n0_beta_from_nm`, `integrate_N`, `integrate_M`, `spectrum_n`, `particle_mass`) and `dissolution_rate`, `radius_tendency` (now `Mineral.radius_tendency`) | `ss_spectrum.F90`, `ss_physics.F90` |
 
 Python modules and their Fortran counterparts (in `ucla-roms/the particles model/src`):
 
 | Python | Fortran | Names that changed (Python ← Fortran) |
 |---|---|---|
-| `solver.py` | `ss_core.F90` | `advance_column` ← `particles_step` (now takes Ω and dr/dt); `solve_column` ← `particles_solve_column`; `default_params`, `init_bins`, `setup_uniform_grid`, `setup_env` (without the unused `rho_w` argument), `alloc_state`, `alloc_tendency` ← the same with `ss_`; `builtin_omega_drdt`, `cfl_substeps` are new |
-| `processes.py` | `ss_physics.F90` | point functions unchanged (`settling_velocity`, `shear_rate`, `breakup_frequency`, `collision_kernel` now take an optional per-layer `fluid`; `nucleation_rate`, `dissolution_rate`, `radius_tendency`, `find_bin`); `layer_settling` is new; `compute_tendencies` + `apply_size_advection`/`remap_size_advection` ← `compute_Bn_terms`, `compute_size_flux_divergence`, `map_Bn_to_NM_tendencies`; `compute_sinking` ← `compute_vertical_flux_divergence`; `compute_fragmentation`, `compute_aggregation`, `compute_nucleation` unchanged |
-| `seawater.py` | — (new; belongs in `ss_physics.F90`) | `seawater_density`, `seawater_viscosity`, `fluid_from_ts`, `fluid_from_params` |
-| `chemistry.py` | `ss_physics.F90` | `kw_seawater`, `hydroxide_from_ph` moved here; `brucite_omega_seawater`, `brucite_ksp_star` replace `brucite_omega` |
-| `spectrum.py` | `ss_spectrum.F90` | unchanged (`n0_beta_from_nm`, `nm_from_n0_beta`, `update_spectrum_from_nm`, `init_state_from_spectrum`, …) |
-| `types.py` | `ss_types.F90` | `Params`, `Grid`, `Env`, `Bins`, `State`, `Tendency` ← `SSParams` … `SSTendency`; `Budget` and `Fluid` are new; `build_vertical_grid` ← `particles_build_vertical_grid`; `alloc_budget` is new; `particles_free_*` removed |
+| `solver.py` | `ss_core.F90` | `advance_column` ← `particles_step` (now takes Ω and dr/dt); `default_params`, `init_bins`, `alloc_state`, `alloc_tendency` ← the same with `ss_`; `cfl_substeps` is new |
+| `processes.py` | `ss_physics.F90` | point functions unchanged (`settling_velocity`, `shear_rate`, `breakup_frequency`, `collision_kernel` now take an optional per-layer `fluid`; `nucleation_rate`, `find_bin`); `layer_settling` is new; `compute_tendencies` + `apply_size_advection`/`remap_size_advection` ← `compute_Bn_terms`, `compute_size_flux_divergence`, `map_Bn_to_NM_tendencies`; `compute_sinking` ← `compute_vertical_flux_divergence`; `compute_fragmentation`, `compute_aggregation`, `compute_nucleation` unchanged |
+| `seawater.py` | — (new; belongs in `ss_physics.F90`) | `seawater_density`, `seawater_viscosity`, `fluid_from_ts` |
+| `spectrum.py` | `ss_spectrum.F90` | `n0_beta_from_nm_array` ← `n0_beta_from_nm`; `update_spectrum_from_nm` unchanged |
+| `types.py` | `ss_types.F90` | `Params`, `Grid`, `Bins`, `State`, `Tendency` ← `SSParams` … `SSTendency`; `Budget` and `Fluid` are new; `build_vertical_grid` ← `particles_build_vertical_grid`; `alloc_budget` is new; `particles_free_*` removed |
 | `constants.py` | `ss_constants.F90` | status codes moved to `errors.py` |
 | `errors.py` | `ss_constants.F90` (`SS_OK`, `SS_ERR_*`) | `ParticleError` |
-| `namelist.py` | `ss_io.F90` | `read_input`, `write_state` ← `particles_read_input`, `particles_write_state` |
 | `column.py`, `minerals.py` | — (replace `ss_roms.F90`) | new: the host coupling |
-| `examples/particles_namelist/run_column.py` | `ss_main.F90` | |
-| `examples/particles_namelist/run_ph_gradient.py`, `run_steady_track.py` | `run_ph_gradient.F90`, `run_steady_track.F90` | |
-| `tests/test_point_functions.py`, `test_engine_smoke.py`, `test_processes.py` | `tests/test_spectrum.F90`, `test_column.F90`, `test_sanity_Bn.F90` (with `ss_test_utils.F90`) | each check is now its own pytest test |
+| `tests/particles/test_point_functions.py`, `test_engine_smoke.py`, `test_processes.py` | `tests/test_spectrum.F90`, `test_column.F90`, `test_sanity_Bn.F90` (with `ss_test_utils.F90`) | each check is now its own pytest test |

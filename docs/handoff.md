@@ -96,6 +96,7 @@ $$
 src/carbonate_process_model/
   box.py               the box model and its time step            <- start reading here
   column.py            the water-column model: the box with depth (section 9)
+  doses.py             doses of reagents, for the box and the column
   water_column.py      reads the column's starting water and mixing from files
   blueprint.py         runs the column model from one YAML file
   chemistry/
@@ -635,7 +636,7 @@ They are in `movies/`, in one folder per experiment. Each has a `.md` caption wi
 | Stickiness $\alpha$ | 0.1 | Placeholder | Not constrained by data. Clumping speeds up sinking |
 | Turbulence $\varepsilon$ | 10⁻⁸ m²/s³ everywhere | Placeholder | Not linked to wind or mixing |
 | Slurry particle size | 3 µm median | Assumed | Should come from the actual product |
-| Default $k_{diss}$ in `particles/constants.py` | 10⁻⁸ mol/m²/s | Placeholder | Used only when the particles model runs without the rest of the package |
+| Default $k_{diss}$ in `particles/constants.py` | 10⁻⁸ mol/m²/s | Placeholder | Used only when another host drives `particles/` with its default `brucite()`; box and column runs use `rate_parameters.csv` |
 
 Aragonite's onset and growth are the only fitted rates in the data file. Blank values in [`rate_parameters.csv`](../src/carbonate_process_model/data/rate_parameters.csv) are
 blank on purpose. The code raises an error rather than guessing. Please keep it that way, and fill a
@@ -1068,8 +1069,7 @@ None of these stops the model running. They are listed so you don't have to redi
 
 | Problem | Effect | Suggested fix |
 |---|---|---|
-| Two brucite densities: 2.39 g/cm³ in `rate_parameters.csv`, 2.30 in `particles/constants.py` | The box uses 2.39. The particles model on its own uses 2.30 and sinks about 7% slower | Choose one, with a source |
-| Two versions of $K_W$: the particles model's built-in chemistry uses a constant of 148.9802, the default engine 148.9652 | Brucite Ω is about 3% higher when the particles model runs on its own. Box runs are unaffected | Use one |
+| Two brucite densities: 2.39 g/cm³ in `rate_parameters.csv`, 2.30 in `particles/constants.py` | Box and column runs use 2.39. Driving `particles/` directly with its default `brucite()` uses 2.30, which sinks about 7% slower | Choose one, with a source |
 | The docs disagree on whether the default engine's $K_W$ is on the total pH scale (`solver_deviations.md` says no, `validation_cases.md` says yes) | Confusing. The value is 0.2–0.6% above PyCO2SYS's, so the effect is small | Check the source and correct one |
 | `validation_cases.md` describes 7 Schmidt-number and 9 gas-transfer options; the code now has 2 and 4, and some formulas have changed | Some of its time-stepping tables may not be reproducible with the current code | Rerun them, or mark them as historical |
 | The ROMS reader has been tested only on a synthetic file | Real output may differ in some detail | [Step 2](#13-next-steps) |

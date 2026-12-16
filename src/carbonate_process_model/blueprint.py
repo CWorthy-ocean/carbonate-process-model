@@ -17,10 +17,11 @@ that object's own argument names and units, so a misspelled entry stops the run:
   output         `location`: the NetCDF file to write
 
 `application`, `name`, `description` and `code` are for C-Star. This module runs
-the model that is installed, and warns if `code.commit` isn't set; it does not fetch that commit
-or check that it is the one installed. Paths are relative to the blueprint. `file_hash`
-(sha256, optional) stops the run if an input file isn't the one the blueprint was written with. The output keeps
-the blueprint's text in its attribute `blueprint`.
+the model that is installed, and warns if `code.commit` isn't set; it does not
+fetch that commit or check that it is the one installed. Paths are relative to
+the blueprint. `file_hash` (sha256, optional) stops the run if an input file
+isn't the one the blueprint was written with. The output keeps the blueprint's
+text in its attribute `blueprint`.
 
 Only the column model is covered, not the box.
 """
@@ -36,9 +37,9 @@ from pathlib import Path
 import xarray as xr
 import yaml
 
-from .box import Dose
 from .column import CarbonateColumnModel
 from .coupling import ParticlePopulation, SizeDistribution, SizeResolvedParticles
+from .doses import Dose
 from .forcing import load_forcing
 from .kinetics import InductionTimeAccumulator
 from .water_column import load_roms_column
@@ -81,7 +82,8 @@ def _input(section: dict, folder: Path) -> Path:
 def build(blueprint: dict, folder: str | Path) -> tuple[CarbonateColumnModel, dict]:
     """The model, and the arguments for its `run`. `folder`: where the blueprint's paths start."""
     folder = Path(folder)
-    b = {name: dict(blueprint.get(name) or {}) for name in ("engine", "column", "water_column", "forcing", "doses", "particles", "run")}
+    sections = ("engine", "column", "water_column", "forcing", "doses", "particles", "run")
+    b = {name: dict(blueprint.get(name) or {}) for name in sections}  # copies: entries are taken out below
 
     name = b["engine"].pop("name")
     if name not in ENGINES:

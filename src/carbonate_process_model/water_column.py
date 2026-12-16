@@ -34,8 +34,8 @@ and `layer_thickness` (m) on depth, if given. One made by hand works as well.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 import numpy as np
 import pandas as pd
@@ -74,9 +74,10 @@ def load_roms_column(path: str | Path | xr.Dataset, xi: int = 0, eta: int = 0, r
     hbls to `_avg` files by default, but to `_his` files only if asked
     (wrt_Aks, wrt_Hbls in ocean_vars.opt).
 
-    `xi`, `eta`, `record`: indices, from 0, on xi_rho, eta_rho and time; one whose dimension the
-    file lacks is ignored. `max_depth`: leave out the layers wholly below this (m);
-    particles then count as exported where the column is cut.
+    `xi`, `eta`, `record`: indices, from 0, on xi_rho, eta_rho and time; one
+    whose dimension the file lacks is ignored. `max_depth`: leave out the
+    layers wholly below this (m); particles then count as exported where the
+    column is cut.
 
     Depths follow ucla-roms's set_depth.F, below the free surface:
     z = zeta + (zeta + h) (hc s + h Cs) / (hc + h)."""
@@ -84,7 +85,8 @@ def load_roms_column(path: str | Path | xr.Dataset, xi: int = 0, eta: int = 0, r
     try:
         names = {name: next((v for v in theirs if v in ds), None) for name, theirs in ROMS_VARIABLES.items()}
         missing = [ROMS_VARIABLES[n][0] for n in ("temp", "sal", "dic", "alk") if names[n] is None]
-        missing += [v for v in ("h",) if v not in ds] + [f"attribute {a}" for a in ("hc", "Cs_r", "Cs_w") if a not in ds.attrs]
+        missing += [] if "h" in ds else ["h"]
+        missing += [f"attribute {a}" for a in ("hc", "Cs_r", "Cs_w") if a not in ds.attrs]
         if missing:
             raise ValueError(f"the ROMS file lacks {missing}.")
         times = {d: record for d in ds["temp"].dims if d not in ("xi_rho", "eta_rho", "s_rho")}
@@ -127,6 +129,34 @@ def load_roms_column(path: str | Path | xr.Dataset, xi: int = 0, eta: int = 0, r
             ds.close()
 
 
+def _elapsed_days(t: xr.DataArray, start: np.datetime64 | None) -> np.ndarray:
+    """The times `t` as days since `start` (default: since the first of them)."""
+    elapsed = t.values - (t.values[0] if start is None else start)
+    if np.issubdtype(elapsed.dtype, np.timedelta64):
+        days = elapsed / np.timedelta64(1, "s") / 86400.0
+    elif elapsed.dtype == object:  # cftime: dates in a model calendar
+        days = np.array([e.total_seconds() for e in elapsed]) / 86400.0
+    else:
+        raise ValueError(f"time {t.name!r} has no dates; give it CF units such as 'days since 2000-01-01'.")
+    if np.any(np.diff(days) <= 0.0):
+        raise ValueError(f"time {t.name!r} must increase.")
+    return days
+
+
+def _without_blank_layers(column: xr.Dataset) -> xr.Dataset:
+    """Drop the layers below the sea floor, which are blank in z-level models."""
+    profiles = [n for n in PROFILES if n in column]
+    if profiles:
+        wet = np.all([np.isfinite(column[n].values).all(axis=0) for n in profiles], axis=0)
+        n_wet = wet.size if wet.all() else int(np.argmin(wet))
+        if n_wet == 0 or wet[n_wet:].any():
+            raise ValueError("the column has blanks among its wet layers (or no wet layers).")
+        column = column.isel(depth=slice(0, n_wet))
+    if "kz" in column:
+        column = column.isel(depth_interface=np.isfinite(column.kz.values).all(axis=0))
+    return column
+
+
 def load_water_column(
     path: str | Path | xr.Dataset, variables: Mapping[str, str], depth: str, layer_thickness: str | None = None,
     time: str | None = None, kz_depth: str | None = None, scale: Mapping[str, float] | None = None,
@@ -135,11 +165,12 @@ def load_water_column(
     """Read one water column (see the module docstring).
 
     `path`: a NetCDF file, or an open Dataset. `variables`: this model's name ->
-    the file's, for any of the variables listed above. `depth`, `layer_thickness`,
-    `time`: the file's variables for the layer centres, thicknesses and times (without `time`,
-    one profile, constant in time). `kz_depth`: the depths of `kz`'s values, if `kz` is read. Depths may be
-    negative (as in ROMS) and layers in either order; they must not change with
-    time. `scale`: factors to this model's units, by this model's names (plus
+    the file's, for any of the variables listed above. `depth`,
+    `layer_thickness`, `time`: the file's variables for the layer centres,
+    thicknesses and times (without `time`, one profile, constant in time).
+    `kz_depth`: the depths of `kz`'s values, if `kz` is read. Depths may be
+    negative (as in ROMS) and layers in either order; they must not change
+    with time. `scale`: factors to this model's units, by this model's names (plus
     "depth" and "layer_thickness"; "depth" also applies to `kz_depth`).
     `select`: {dimension: index} that picks out the column. `start`: date to
     start at, for a file with dates (default: the first record); the first
@@ -162,21 +193,14 @@ def load_water_column(
             if t.ndim != 1:
                 raise ValueError(f"time {time!r} must be 1-D, not {t.dims}.")
             time_dim = t.dims[0]
-            if start is not None:
-                first = int(np.searchsorted(t.values, np.datetime64(start), side="right")) - 1
+            start_date = None if start is None else np.datetime64(start)
+            if start_date is not None:
+                first = int(np.searchsorted(t.values, start_date, side="right")) - 1
                 if first < 0:
                     raise ValueError(f"start {start} is before the file's first record, {t.values[0]}.")
                 ds = ds.isel({time_dim: slice(first, None)})
                 t = ds[time]
-            elapsed = t.values - (np.datetime64(start) if start is not None else t.values[0])
-            if np.issubdtype(elapsed.dtype, np.timedelta64):
-                days = elapsed / np.timedelta64(1, "s") / 86400.0
-            elif elapsed.dtype == object:  # cftime: dates in a model calendar
-                days = np.array([e.total_seconds() for e in elapsed]) / 86400.0
-            else:
-                raise ValueError(f"time {time!r} has no dates; give it CF units such as 'days since 2000-01-01'.")
-            if np.any(np.diff(days) <= 0.0):
-                raise ValueError(f"time {time!r} must increase.")
+            days = _elapsed_days(t, start_date)
 
         def read(name, vertical=None):
             """The variable on (time, depth) or (time,), in this model's units."""
@@ -219,16 +243,7 @@ def load_water_column(
     finally:
         if not isinstance(path, xr.Dataset):
             ds.close()
-    # Layers below the sea floor are blank in z-level models: drop them.
-    profiles = [n for n in PROFILES if n in out]
-    if profiles:
-        wet = np.all([np.isfinite(out[n].values).all(axis=0) for n in profiles], axis=0)
-        n_wet = int(np.argmin(wet)) if not wet.all() else wet.size
-        if n_wet == 0 or wet[n_wet:].any():
-            raise ValueError("the column has blanks among its wet layers (or no wet layers).")
-        out = out.isel(depth=slice(0, n_wet))
-    if "kz" in out:
-        out = out.isel(depth_interface=np.isfinite(out.kz.values).all(axis=0))
+    out = _without_blank_layers(out)
     out.attrs["source"] = "Dataset" if isinstance(path, xr.Dataset) else str(path)
     return out
 

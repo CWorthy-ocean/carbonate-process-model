@@ -7,9 +7,9 @@ and its nucleation law (power, CNT, or induction time). The
 saturation state is not computed here; the host model supplies it (see
 column.ParticleChemistry).
 
-`brucite()` with no arguments matches the default `Params` that
-`solve_column` uses. Calcite and aragonite have no default rate constants,
-because no agreed values exist yet: pass a `RateLaw`.
+`brucite()` with no arguments has a placeholder rate constant
+(constants.k_diss_default). Calcite and aragonite have no default rate
+constants, because no agreed values exist yet: pass a `RateLaw`.
 """
 
 import math
@@ -95,8 +95,8 @@ class Nucleation:
         While the layer holds the mineral, p does not advance (nor reset).
         n_seed is per m^3 (this model is volumetric; InductionTimeAccumulator's is per kg:
         multiply it by the density of seawater). J0, gamma, B_cnt and r_nuc
-        are not used. Seeding happens per layer in ParticleColumn.step; the
-        engine (solve_column) does not support this law.
+        are not used. Seeding happens per layer in ParticleColumn.step,
+        not in the engine.
     """
 
     J0: float = 0.0  # 0 switches the power and CNT laws off
@@ -191,7 +191,7 @@ class Mineral:
 
 
 def brucite(rate_law=None, nucleation=None, density=C.rho_brucite, **kw):
-    """Mg(OH)2. The defaults match Params(): R = k_diss (1 - omega) for both
+    """Mg(OH)2. Default rate law: R = k_diss_default (1 - omega) for both
     signs, no temperature dependence, density 2.30 g/cm^3, power-law
     nucleation with J0 = J0_nuc_default."""
     if rate_law is None:

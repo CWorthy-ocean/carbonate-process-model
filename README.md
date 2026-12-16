@@ -20,20 +20,21 @@ CaCO₃ precipitation), but nothing in it is specific to OAE.
 
 ```
 src/carbonate_process_model/
-  box.py          the box and its time step: CarbonateBoxModel, Dose            ← start here
+  box.py          the box and its time step: CarbonateBoxModel                  ← start here
   column.py       the water column and its time step: CarbonateColumnModel
   water_column.py starting water and mixing for the column, from ROMS-MARBL output and other files
+  doses.py        doses of reagents (Dose), for the box and the column
   blueprint.py    runs the column model from one YAML file
   chemistry/      the carbonate-chemistry engines (Solver, CarbonateState, six backends)
   kinetics.py     MineralKinetics (single-size particles, `minerals=`) and the mineral data
                   (data/rate_parameters.csv) that both particle options use
   particles/      the particles model (size-resolved, host-agnostic; column.py is its interface)
-  coupling.py     the coupler: drives the particles model from the box (`particles=`)
-  viz/            movies of a particles run (History, the water-column view)
+  coupling.py     the coupler: drives the particles model from the box and the column (`particles=`)
+  viz/            movies of a particles run (the water-column view)
   gas_transfer.py, forcing.py, comparison.py    air-sea transfer velocity, hourly forcing, engine comparison
 tests/            chemistry/, box/, column/, kinetics/, particles/, coupling/
-examples/         tour/ (start here), slurry/, column_movie/, water_column/, blueprint/, ringham2024/, summary_figures/,
-                  particles_namelist/   (see examples/README.md)
+examples/         tour/ (start here), slurry/, column_movie/, water_column/, blueprint/, ringham2024/, summary_figures/
+                  (see examples/README.md)
 docs/             box_model.md and particles_model.md (the reference for each), engine validation and
                   deviations, the MARBL coupling design, the particles model's Fortran-port notes
 scripts/          the MarChemSpec installer and the brucite Ksp* calibration
@@ -56,17 +57,19 @@ ways (or both):
 | Coupling | Integrated with exchange and dilution in one stiff solve within each step | Operator split: one particles-model step after each carbonate solve |
 | Use it for | Fitting onset and drawdown in well-mixed tanks quickly | Slurry doses, particle size, and particles sinking out of a mixed layer |
 
-**Where the coupling is.** The particles model (`particles/`) never imports the rest of the package
+**Where the coupling is.** The box and the column drive the same particles model, through the same adapter. The
+particles model (`particles/`) never imports the rest of the package
 (`tests/coupling/test_boundary.py` checks), so the same interface can be driven by MARBL in ROMS
 later (`docs/marbl_coupling.md`). Three files make the connection:
 
 1. `particles/column.py` — the particles model's interface: `ParticleColumn.step(state, chemistry, dt)`
    takes each layer's Ω, pH, temperature and salinity and returns the ALK, DIC, Mg and Ca it
    released or took up, and what sank out of the bottom.
-2. `coupling.py` — the adapter: turns the box's chemistry, units and mineral data into the
-   particles model's inputs, and its results back into the box's tracers.
+2. `coupling.py` — the adapter: turns the host's chemistry, units and mineral data into the
+   particles model's inputs, and its results back into the host's tracers.
 3. `box.py` — calls the adapter at four marked points of each step (solid doses, the particle step,
-   dilution, output columns).
+   dilution, output columns). `column.py` does the same for every layer, in shorter sub-steps when
+   minerals form fast.
 
 Both particle options take molar masses, densities, rate constants and nucleation parameters from
 `src/carbonate_process_model/data/rate_parameters.csv`; values left blank there (brucite's surface
@@ -126,7 +129,12 @@ here to an illustrative 1000; it decides how fast a slurry dissolves (at 1, bruc
 shrinks only about 0.008 µm a day). For a slurry, `additional_uptake` gives `efficiency` against the ALK of the whole
 dose and `efficiency_released` against the ALK dissolved so far.
 
-**The particles model on its own**, with chemistry you supply (any host does this):
+**Which model to use for sinking particles.** For anything with depth, use the water column
+(`CarbonateColumnModel`, below). The box above is the one-layer case: particles sink out of its
+bottom and are counted as export. Both use the same particles and the same settling law.
+
+**Connecting the particles model to another host**, such as an ocean model, which supplies the chemistry
+(the box and the column do this for you):
 
 ```python
 from carbonate_process_model.particles import ParticleChemistry, ParticleColumn, brucite
@@ -182,8 +190,7 @@ python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_co
 against mixed-layer depth), `column_movie/` (movies of slurry and NaOH doses in a water column, each with a
 document of its values), `water_column/` (a synthetic file in the layout of ROMS-MARBL output), `blueprint/` (a column run
 as one YAML file), `ringham2024/` (fitting precipitation to the Ringham et al.
-2024 NaOH experiments), `summary_figures/`, and `particles_namelist/` (the particles model run from
-namelists, with its own built-in brucite chemistry).
+2024 NaOH experiments) and `summary_figures/`.
 
 ## Relation to Fortran
 

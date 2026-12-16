@@ -3,27 +3,23 @@ growth, fragmentation, aggregation and nucleation."""
 
 import numpy as np
 
-from particle_setup import make_column, physics_off
+from particle_setup import OMEGA_UNDER, OMEGA_OVER, RunParams, make_column, physics_off, run_column
 from carbonate_process_model.particles.types import State, Tendency
-from carbonate_process_model.particles.solver import default_params, solve_column
 from carbonate_process_model.particles.processes import settling_velocity, shear_rate, breakup_frequency, collision_kernel
-from carbonate_process_model.particles.chemistry import _hydroxide_from_ph
 
 NZ = 10
 
 
 def column():
-    """10 layers of 10 m at 25 C, pH 8.1; 4 bins over 1-50 um; 5 h of 1 h steps."""
-    params, grid, env, bins = make_column(8.1, n_layers=NZ, n_bins=4, temp_c=25.0)
+    """10 layers of 10 m at 25 C, undersaturated; 4 bins over 1-50 um; 5 h of 1 h steps."""
+    params, grid, water, bins = make_column(OMEGA_UNDER, n_layers=NZ, n_bins=4, temp_c=25.0)
     params.n_steps = 5
     params.dt = 3600.0
-    return params, grid, env, bins
+    return params, grid, water, bins
 
 
 def test_setup_and_kernels():
-    params, grid, env, bins = column()
-    assert np.all(_hydroxide_from_ph(env.temp_c, env.salt, env.ph, params.rho_w) > 0.0), \
-        'diagnosed OH positive'
+    params, grid, water, bins = column()
     assert shear_rate(params) > 0.0, 'shear rate positive'
     assert breakup_frequency(params, 10.0) > 0.0, 'breakup frequency at r*'
     assert collision_kernel(params, 5.0, 10.0) > 0.0, 'collision kernel positive'
@@ -31,11 +27,11 @@ def test_setup_and_kernels():
 
 
 def test_undersaturated_then_supersaturated():
-    params, grid, env, bins = column()
+    params, grid, water, bins = column()
     state, tend = State(), Tendency()
 
     # Undersaturated: sinking, dissolution, fragmentation, aggregation; no nucleation
-    solve_column(params, grid, env, bins, state, tend)
+    run_column(params, grid, water, bins, state, tend)
     assert np.all(state.N >= 0.0), 'N non-negative'
     assert np.all(state.M >= 0.0), 'M non-negative'
     assert np.all(state.nr >= 0.0), 'nr non-negative'
@@ -45,23 +41,23 @@ def test_undersaturated_then_supersaturated():
     assert np.max(np.abs(tend.Bn_agg)) > 0.0, 'Bn_agg nonzero'
     assert np.max(np.abs(tend.Bn_src)) == 0.0, 'Bn_src zero when undersat'
 
-    # Supersaturated: raise pH
-    env.ph[:] = 11.0
-    solve_column(params, grid, env, bins, state, tend)
+    # Supersaturated
+    water.omega[:] = OMEGA_OVER
+    run_column(params, grid, water, bins, state, tend)
     assert np.max(tend.Bn_src) > 0.0, 'Bn_src nonzero when supersat'
     assert np.max(np.abs(tend.Bn_remin)) > 0.0, 'Bn_remin nonzero when growing'
 
 
 def test_sinking_only_surface_number_drops():
     """Sinking-only on a fresh cold start: surface N of smallest bin drops."""
-    _, grid, env, bins = column()
-    params = default_params()
+    _, grid, water, bins = column()
+    params = RunParams()
     params.n_steps = 5
     params.dt = 3600.0
     physics_off(params)
-    params.cw = default_params().cw
+    params.cw = RunParams().cw
     state, tend = State(), Tendency()
-    solve_column(params, grid, env, bins, state, tend)
+    run_column(params, grid, water, bins, state, tend)
     N_surf0 = state.N[0, 0]
-    solve_column(params, grid, env, bins, state, tend)
+    run_column(params, grid, water, bins, state, tend)
     assert state.N[0, 0] <= N_surf0 * 1.0001, 'surface N decreases or stays'

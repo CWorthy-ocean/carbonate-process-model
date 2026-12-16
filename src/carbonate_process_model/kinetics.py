@@ -40,9 +40,10 @@ edit the csv and this list. examples/ringham2024/ringham2024_refit.py does the f
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields
 from importlib.resources import files
-from typing import Callable, Protocol, Sequence
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
@@ -375,7 +376,8 @@ def integrate(
         y[:n_chem] -= m * release[k]
 
     def crossing(index, level, direction):
-        fn = lambda t, y: y[index] - level
+        def fn(t, y):
+            return y[index] - level
         fn.terminal, fn.direction = True, direction
         return fn
 
@@ -427,8 +429,8 @@ def integrate(
                         dense_output=True)
             times = np.unique(np.concatenate([np.linspace(a, b, 6) for a, b in zip(sol.t[:-1], sol.t[1:])] or [sol.t]))
             speeds = np.array([onset_speeds(sol.sol(ti)[:n_chem]) for ti in times])  # (time, mineral)
-            progress = solid[:, 2] + np.concatenate([np.zeros((1, len(minerals))),
-                                                     np.cumsum(0.5 * (speeds[1:] + speeds[:-1]) * np.diff(times)[:, None], axis=0)])
+            gained = np.cumsum(0.5 * (speeds[1:] + speeds[:-1]) * np.diff(times)[:, None], axis=0)  # trapezoid rule
+            progress = solid[:, 2] + np.concatenate([np.zeros((1, len(minerals))), gained])
             reached = np.argwhere(progress >= 1.0)
             if reached.size:
                 i, k = reached[0]  # first time index (and its mineral) where progress reaches 1

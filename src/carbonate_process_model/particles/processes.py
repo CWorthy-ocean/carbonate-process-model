@@ -2,7 +2,7 @@
 
 Point functions give the physics at one size or saturation state: Stokes
 settling velocity, turbulent shear rate, breakup frequency, collision
-kernel, dissolution and nucleation rates. The tendency routines turn them
+kernel and nucleation rate (the surface rate laws are in minerals.py). The tendency routines turn them
 into transfers of (N, M) between (layer, bin) cells:
 
   sinking        upwind settling, open bottom (export) - Stokes (Moras et al. 2024),
@@ -151,22 +151,6 @@ def _nucleation_rate(params, omega):
 def nucleation_rate(params, omega):
     """Number nucleation rate [#/m^3/s] (power or CNT law; 0 for the induction law)."""
     return float(_nucleation_rate(params, np.float64(omega)))
-
-
-def dissolution_rate(params, omega):
-    """Area-normalized rate [mol/m^2/s] (floats or arrays)."""
-    if params.allow_growth:
-        return params.k_diss * (1.0 - omega)
-    x = 1.0 - omega
-    if np.ndim(x) == 0:
-        return params.k_diss * (x if x > 0.0 else 0.0)
-    return params.k_diss * np.where(x > 0.0, x, 0.0)
-
-
-def radius_tendency(params, omega):
-    """Shrinking-core: dt r [um/s] = -R(Omega) * Vm * 1e6 (floats or arrays)."""
-    R = dissolution_rate(params, omega)
-    return -R * params.vm * 1.0e6
 
 
 def find_bin(bins, r_um):

@@ -245,7 +245,6 @@ def _drtsafe(ph_lo: float, ph_hi: float, k: _EquilibriumConstants, dic: float, t
         leave_bracket = ((soln - phi) * df - f) * ((soln - plo) * df - f) >= 0.0
         dp_decrease = abs(2.0 * f) <= abs(dp * df)
 
-        dpold = dp
         if leave_bracket or not dp_decrease:
             dp = 0.5 * (phi - plo)
             new_soln = plo + dp

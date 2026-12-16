@@ -5,12 +5,13 @@ Where things are:
   box.py          the box and its time step (CarbonateBoxModel, Dose); start here
   column.py       the water column: the box with depth (CarbonateColumnModel)
   water_column.py its starting water and mixing from files (ROMS-MARBL output and others)
+  doses.py        doses of reagents (Dose), for both
   blueprint.py    the column model run from one YAML file
   chemistry/      the carbonate-chemistry engines (pH, CO2*, saturation states)
   kinetics.py     MineralKinetics: single-size precipitation and dissolution (`minerals=`),
                   and the mineral data (data/rate_parameters.csv) both particle options use
   particles/      the particles model: size-resolved particles in a water column; host-agnostic
-  coupling.py     the coupler: drives the particles model from the box (`particles=`)
+  coupling.py     the coupler: drives the particles model from the box and the column (`particles=`)
   viz/            movies of a particles run (needs the `viz` extra)
   gas_transfer.py, forcing.py, comparison.py   air-sea exchange, hourly forcing, engine comparisons
 

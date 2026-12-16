@@ -5,11 +5,9 @@ import math
 import numpy as np
 import pytest
 
-from particle_setup import make_column
 from carbonate_process_model.particles import ParticleChemistry, ParticleState, ParticleColumn, ParticleError
 from carbonate_process_model.particles.minerals import NUC_INDUCTION, Nucleation, RateLaw, brucite
-from carbonate_process_model.particles.solver import default_params, solve_column
-from carbonate_process_model.particles.types import State, Tendency
+from carbonate_process_model.particles.solver import default_params
 
 INERT = RateLaw(k_p25=0.0, k_n25=0.0)  # no growth or dissolution
 
@@ -165,10 +163,6 @@ def test_induction_parameters_are_validated():
         column(nucleation=induction(r_seed=60.0))
     col = column(nucleation=induction(r_seed=50.0))  # at r_max: inside
     assert col._seed_bin[0] == col.n_bins - 1
-    params, grid, env, bins = make_column(8.1)
-    params.nuc_law = NUC_INDUCTION
-    with pytest.raises(ValueError, match="ParticleColumn"):
-        solve_column(params, grid, env, bins, State(), Tendency())
 
 
 def test_failed_step_leaves_progress_unchanged(monkeypatch):
@@ -178,7 +172,7 @@ def test_failed_step_leaves_progress_unchanged(monkeypatch):
     st.progress[0] = [0.5, 0.2]
 
     def fail(*args):
-        raise ParticleError(ParticleError.STEP, "test")
+        raise ParticleError("test")
 
     monkeypatch.setattr(column_mod, "advance_column", fail)
     with pytest.raises(ParticleError):

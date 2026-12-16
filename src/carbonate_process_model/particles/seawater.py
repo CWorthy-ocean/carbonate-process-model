@@ -3,10 +3,9 @@
 Sinking and aggregation see the water through three per-layer properties,
 held in a `types.Fluid`: density rho_w [kg/m^3], dynamic viscosity mu_w
 [Pa s] and temperature [K]. `fluid_from_ts` builds them from each layer's
-temperature and salinity; `fluid_from_params` gives the old constant
-values (Params.rho_w, mu_w, T_kelvin) in every layer.
+temperature and salinity.
 
-Both functions take floats or arrays (broadcast) and return arrays.
+The functions take floats or arrays (broadcast) and return arrays.
 """
 
 import numpy as np
@@ -71,10 +70,3 @@ def fluid_from_ts(temp_c, salt):
         raise ValueError("need salinity >= 0 and temperature above absolute zero")
     return Fluid(rho_w=seawater_density(t, s), mu_w=seawater_viscosity(t, s),
                  temp_k=t + 273.15)
-
-
-def fluid_from_params(params, n_layers):
-    """The constant fluid of Params (rho_w, mu_w, T_kelvin) in each of n_layers."""
-    return Fluid(rho_w=np.full(n_layers, float(params.rho_w)),
-                 mu_w=np.full(n_layers, float(params.mu_w)),
-                 temp_k=np.full(n_layers, float(params.T_kelvin)))

@@ -216,7 +216,7 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
         ax_alk.plot(days[:frame + 1], column_dalk[:frame + 1], color=ALK_COLOR, lw=1.8)
     ax_alk.axvline(days[frame], color="black", lw=1.2)
     ax_alk.set_xlim(days[0], days[-1])
-    tallest = max([m * float(h.dz[l]) for _, _, l, m in h.doses] + [float(column_dalk.max())])
+    tallest = max([m * float(h.dz[layer]) for _, _, layer, m in h.doses] + [float(column_dalk.max())])
     lowest = min(0.0, float(column_dalk.min()))
     tallest = tallest if tallest > 0 else 1.0
     ax_alk.set_ylim(lowest - 0.03 * (tallest - lowest) * (lowest < 0),

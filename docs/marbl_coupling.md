@@ -2,7 +2,7 @@
 
 Design note for running the particles model beside MARBL inside ROMS. The Python
 interface (`carbonate_process_model.particles.column.ParticleColumn`) is shaped like that coupling;
-this package's box model already drives it the same way (`carbonate_process_model.coupling`). The
+this package's box and column models already drive it the same way (`carbonate_process_model.coupling`). The
 Fortran port starts from [particles_fortran_divergences.md](particles_fortran_divergences.md), which
 lists every change since the Fortran version.
 
@@ -39,7 +39,7 @@ ROMS/MARBL ──► ParticleChemistry(Ω per mineral, pH, T, S) per layer ─�
 | `ParticleChemistry` field | Source in ROMS/MARBL |
 |---|---|
 | Ω calcite, Ω aragonite | MARBL's carbonate diagnostics: CO₃ over its calcite and aragonite saturation CO₃ (**check** the exact diagnostic names and whether they are available to the driver each step) |
-| Ω brucite | Not in MARBL. Compute it in the particles model from pH, T, S and Mg, as `chemistry.brucite_omega_seawater` does: OH from Kw(T, S) and pH, and Ksp*(T, S) calibrated to PHREEQC. This code moves into the Fortran component |
+| Ω brucite | Not in MARBL. Compute it from pH, T, S and Mg, as `omega_brucite` and `brucite_ksp_star` in this package's `chemistry/base.py` do: OH from Kw(T, S) and pH, and Ksp*(T, S) calibrated to PHREEQC. The Fortran component needs its own copy |
 | pH (total scale) | MARBL's pH (**check** the scale) |
 | T | ROMS temperature |
 | S (`salt`) | ROMS salinity. With T it sets the water's density and viscosity, hence settling and collision rates |

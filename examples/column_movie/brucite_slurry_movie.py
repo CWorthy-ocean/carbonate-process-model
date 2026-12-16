@@ -90,8 +90,8 @@ def write_card(ds, s=SCENARIO, doses=DOSES):
     k_w = piston_velocity(s["wind"], s["temp"], s["sal"], piston_model=s["gas_transfer"])  # m/s
     rough = b.roughness
     shrink = 0.00827 * rough  # um/day at pH 8.1, 15 degC (rate x molar volume)
-    dose_lines = "".join(f"\n- day {d:g}: {m:g} mol/m³ into layer {l} ({m * dz[l]:g} mol/m² of column)"
-                         for d, l, m in doses)
+    dose_lines = "".join(f"\n- day {d:g}: {m:g} mol/m³ into layer {layer} ({m * dz[layer]:g} mol/m² of column)"
+                         for d, layer, m in doses)
     text = f"""# Example: brucite slurry doses in a water column
 
 **This is an example of what the model can show, not a validated prediction or a test of it.**
