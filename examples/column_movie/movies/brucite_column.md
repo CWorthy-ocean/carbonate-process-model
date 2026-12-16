@@ -1,6 +1,9 @@
-# Brucite slurry doses in a water column
+# Example: brucite slurry doses in a water column
 
-Movie: [`brucite_column.gif`](brucite_column.gif). Made by `examples/column_movie/brucite_column_movie.py`,
+**This is an example of what the model can show, not a validated prediction or a test of it.**
+
+Movie: [`brucite_column.mp4`](brucite_column.mp4), or as a looping GIF,
+[`brucite_column.gif`](brucite_column.gif). Made by `examples/column_movie/brucite_column_movie.py`,
 which writes this file in the same run from the values it used.
 
 ## What the movie shows
@@ -8,12 +11,16 @@ which writes this file in the same run from the values it used.
 - **Left:** pH (solid black) and the saturation states Ω of brucite and calcite (dashed, log
   scale on the top axis; dotted line Ω = 1) against depth.
 - **Centre:** the water column, coloured by the change in alkalinity since the start. Each dot
-  is the particles of one size (x-axis, radius) in one layer; its area is proportional to their
-  mineral content (mmol/m³). Orange is brucite, purple calcite. The dashed line is the base of
+  is the particles of one size (x-axis, radius) in one layer; its area grows with the log of
+  their mineral content, from 0.022 to 222 mmol/m³ (smaller amounts are not drawn). Orange is brucite, purple calcite. The dashed line is the base of
   the mixed layer.
-- **Right:** particulate mineral per layer, one line per mineral (log scale).
-- **Bottom:** the brucite doses (bars, mol/m² of column) and the cumulative CO₂ taken up from
-  the air (line), with the current time marked.
+- **Right:** particulate mineral per layer, one line per mineral (log scale; amounts below 0.01 mmol/m³ are
+  off the plot).
+- **Wide, faint lines** (left and right): the profiles at the start of the run, just after the
+  first dose went into the top layer.
+- **Top:** the cumulative CO₂ taken up from the air (mmol/m²), with the current time marked.
+- **Bottom:** the change in the whole column's alkalinity since the start (line, mol/m²) and the
+  brucite doses (bars, mol of brucite per m²; each mol can add 2 mol of alkalinity).
 
 ## The experiment
 

@@ -1,4 +1,4 @@
-"""Movie of brucite slurry doses in a water column, with a document of every value used.
+"""Example movie of brucite slurry doses in a water column, with a document of every value used.
 
 A 1-D column plays the host's role (as ROMS/MARBL would): it holds the
 seawater (ALK, DIC, Ca, Mg per layer), mixes it vertically, exchanges CO2
@@ -11,10 +11,10 @@ law, nucleation) comes from the package's mineral data, through
 `coupling.particle_mineral`; values that data leaves blank are set below as
 clearly marked placeholders.
 
-Writes movies/brucite_column.gif (the movie) and movies/brucite_column.md
-beside it (every parameterization and value, with its source, and the run's
+Writes movies/brucite_column.mp4 (the movie), the same as a looping .gif, and
+movies/brucite_column.md beside them (every parameterization and value, with its source, and the run's
 results), and output/brucite_column.npz (the recorded run, to redraw without
-rerunning), all in this folder. Needs the `viz` extra (matplotlib). Takes
+rerunning), all in this folder. Needs the `viz` extra (matplotlib, ffmpeg). Takes
 about 3 minutes.
 
     python examples/column_movie/brucite_column_movie.py
@@ -33,9 +33,10 @@ from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 
 from carbonate_process_model.particles import ParticleChemistry, ParticleColumn, default_params
 from carbonate_process_model.viz import Recorder, render_column_movie
+from carbonate_process_model.viz.column_view import DOT_DECADES
 
 HERE = Path(__file__).parent
-MOVIE = HERE / "movies" / "brucite_column.gif"
+MOVIE = HERE / "movies" / "brucite_column.mp4"
 CARD = MOVIE.with_suffix(".md")
 RECORD = HERE / "output" / "brucite_column.npz"
 
@@ -159,6 +160,7 @@ def write_card(h, extra, s=SCENARIO, doses=DOSES):
     nuc = CALCITE.nucleation
     dz = h.dz
     mol = h.particulate_moles() * 1e3  # mmol/m^3
+    dot_max = (h.M / h.molar_mass[None, :, None, None]).max() * 1e3  # mmol/m^3, the largest dot
     alk = h.profiles["alk"]
     added = (alk[-1] - alk[0]) * dz  # mmol/m^2 per layer
     dosed = sum(m * dz[layer] for _, layer, m in doses) * 1e3  # mmol/m^2 of brucite
@@ -167,9 +169,12 @@ def write_card(h, extra, s=SCENARIO, doses=DOSES):
     shrink = 0.00827 * rough  # um/day at pH 8.1, 15 degC (rate x molar volume)
     dose_lines = "".join(f"\n- day {d:g}: {m:g} mol/m³ into layer {l} ({m * dz[l]:g} mol/m² of column)"
                          for d, l, m in doses)
-    text = f"""# Brucite slurry doses in a water column
+    text = f"""# Example: brucite slurry doses in a water column
 
-Movie: [`brucite_column.gif`](brucite_column.gif). Made by `examples/column_movie/brucite_column_movie.py`,
+**This is an example of what the model can show, not a validated prediction or a test of it.**
+
+Movie: [`brucite_column.mp4`](brucite_column.mp4), or as a looping GIF,
+[`brucite_column.gif`](brucite_column.gif). Made by `examples/column_movie/brucite_column_movie.py`,
 which writes this file in the same run from the values it used.
 
 ## What the movie shows
@@ -177,12 +182,16 @@ which writes this file in the same run from the values it used.
 - **Left:** pH (solid black) and the saturation states Ω of brucite and calcite (dashed, log
   scale on the top axis; dotted line Ω = 1) against depth.
 - **Centre:** the water column, coloured by the change in alkalinity since the start. Each dot
-  is the particles of one size (x-axis, radius) in one layer; its area is proportional to their
-  mineral content (mmol/m³). Orange is brucite, purple calcite. The dashed line is the base of
+  is the particles of one size (x-axis, radius) in one layer; its area grows with the log of
+  their mineral content, from {dot_max * 10.0 ** -DOT_DECADES:.2g} to {dot_max:.3g} mmol/m³ (smaller amounts are not drawn). Orange is brucite, purple calcite. The dashed line is the base of
   the mixed layer.
-- **Right:** particulate mineral per layer, one line per mineral (log scale).
-- **Bottom:** the brucite doses (bars, mol/m² of column) and the cumulative CO₂ taken up from
-  the air (line), with the current time marked.
+- **Right:** particulate mineral per layer, one line per mineral (log scale; amounts below 0.01 mmol/m³ are
+  off the plot).
+- **Wide, faint lines** (left and right): the profiles at the start of the run, just after the
+  first dose went into the top layer.
+- **Top:** the cumulative CO₂ taken up from the air (mmol/m²), with the current time marked.
+- **Bottom:** the change in the whole column's alkalinity since the start (line, mol/m²) and the
+  brucite doses (bars, mol of brucite per m²; each mol can add 2 mol of alkalinity).
 
 ## The experiment
 
@@ -336,7 +345,8 @@ def main():
     h.save(RECORD)
     MOVIE.parent.mkdir(parents=True, exist_ok=True)
     print("wrote", write_card(h, extra))
-    print("wrote", render_column_movie(h, MOVIE, fps=10, title="Brucite slurry doses: water column"))
+    for path in (MOVIE, MOVIE.with_suffix(".gif")):
+        print("wrote", render_column_movie(h, path, fps=10, title="Example: brucite slurry doses in a water column"))
 
 
 if __name__ == "__main__":
