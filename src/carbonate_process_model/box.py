@@ -44,7 +44,7 @@ population of equal spheres per mineral, nucleating by an induction time and
 lost at a fitted first-order rate. `particles=` (`coupling.SizeResolvedParticles`)
 is the particles model: a size spectrum per mineral that nucleates, grows, dissolves,
 aggregates, fragments and sinks out of the box; it also takes solid doses.
-See the README's "Particles" section for when to use which.
+See the README for examples of both.
 
 The coupler (`self.particles`, a `coupling.SizeResolvedParticles`) is called
 only here: `reset` at the start of `run` (and `population`, to check each solid dose's target),

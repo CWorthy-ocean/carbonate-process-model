@@ -31,11 +31,10 @@ from .column import ParticleChemistry, ParticleState, ParticleColumn, ParticleSt
 from .errors import ParticleError
 from .minerals import (NUC_CNT, NUC_INDUCTION, NUC_POWER, Mineral, Nucleation, RateLaw,
                        aragonite, brucite, calcite)
-from .solver import default_params
 from .types import Params
 
 __all__ = [
     "ParticleChemistry", "ParticleState", "ParticleColumn", "ParticleError", "ParticleStepResult",
     "Mineral", "Nucleation", "RateLaw", "NUC_POWER", "NUC_CNT", "NUC_INDUCTION", "aragonite", "brucite", "calcite",
-    "Params", "default_params",
+    "Params",
 ]

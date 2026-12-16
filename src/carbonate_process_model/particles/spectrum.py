@@ -38,13 +38,6 @@ def _mass_number_ratio(params, ri, rf, beta):
     return np.where(np.abs(I_N) < 1.0e-30, sys.float_info.max, ratio)
 
 
-def _spectrum_n(n0, r, r0, beta):
-    # Eq. (5)
-    with np.errstate(all="ignore"):
-        n = n0 * np.power(r / r0, -beta)
-    return np.where((r <= 0.0) | (r0 <= 0.0), 0.0, n)
-
-
 def n0_beta_from_nm_array(params, ri, rf, N, M, return_fallback=False):
     """Invert Eqs. (6)-(7) elementwise: M/N fixes beta; then N fixes n0.
 
@@ -139,15 +132,13 @@ def n0_beta_from_nm_array(params, ri, rf, N, M, return_fallback=False):
 # ----------------------------------------------------------- state routines
 
 def update_spectrum_from_nm(params, bins, state):
-    """For every (layer, bin): (N,M) -> (n0, beta, n) and the fit_failed flags."""
+    """For every (layer, bin): (N,M) -> (n0, beta) and the fit_failed flags."""
     n0, beta, ok, fallback = n0_beta_from_nm_array(
         params, bins.r_lo[None, :], bins.r_hi[None, :], state.N, state.M,
         return_fallback=True)
     bad = ~ok
-    nr = _spectrum_n(n0, bins.r[None, :], params.r0, beta)
     state.n0 = np.where(bad, 0.0, n0)
     state.beta = np.where(bad, params.beta_init, beta)
-    state.nr = np.where(bad, 0.0, nr)
     # Empty cells (N or M zero) are expected. A cell holding particles whose
     # mean mass no power law in the bin can reproduce (failed or fell back
     # to beta_init) is flagged; size advection moves it as one packet.

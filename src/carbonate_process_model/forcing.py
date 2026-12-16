@@ -2,7 +2,7 @@
 
 Loads an hourly forcing timeseries from a CSV file into a
 `pandas.DataFrame` indexed by integer simulated hour, for use as the
-`forcing` argument to `model.CarbonateBoxModel`. Any subset of
+`forcing` argument to `box.CarbonateBoxModel` or `column.CarbonateColumnModel`. Any subset of
 `FORCING_COLUMNS` may be present; a column that's absent (or blank for a
 given hour) falls back to the matching constant argument passed to
 `CarbonateBoxModel.run()`.

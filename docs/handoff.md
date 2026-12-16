@@ -1069,9 +1069,8 @@ None of these stops the model running. They are listed so you don't have to redi
 
 | Problem | Effect | Suggested fix |
 |---|---|---|
-| Two brucite densities: 2.39 g/cm³ in `rate_parameters.csv`, 2.30 in `particles/constants.py` | Box and column runs use 2.39. Driving `particles/` directly with its default `brucite()` uses 2.30, which sinks about 7% slower | Choose one, with a source |
 | The docs disagree on whether the default engine's $K_W$ is on the total pH scale (`solver_deviations.md` says no, `validation_cases.md` says yes) | Confusing. The value is 0.2–0.6% above PyCO2SYS's, so the effect is small | Check the source and correct one |
-| `validation_cases.md` describes 7 Schmidt-number and 9 gas-transfer options; the code now has 2 and 4, and some formulas have changed | Some of its time-stepping tables may not be reproducible with the current code | Rerun them, or mark them as historical |
+| Some gas-transfer formulas have changed since the time-stepping tables in `validation_cases.md` were made | Those tables may not be reproducible with the current code | Rerun them, or mark them as historical |
 | The ROMS reader has been tested only on a synthetic file | Real output may differ in some detail | [Step 2](#13-next-steps) |
 | The saved figure and data in `examples/slurry/figures/` are out of date | A fresh run delivers up to 3 percentage points more alkalinity. The gas-transfer default is not the cause | Rerun `brucite_slurry.py` (about 5 minutes) |
 | No automatic tests on GitHub | A broken change can be merged unnoticed | Add a GitHub Actions workflow that runs `pytest` |

@@ -23,7 +23,7 @@ class Dose:
     needs `alk_equiv` (and `dic_equiv` if it adds carbon), the whole dose's
     ALK and DIC in mmol/m^3.
 
-    With `particles` (a `particles.SizeDistribution`) the reagent is added as
+    With `particles` (a `coupling.SizeDistribution`) the reagent is added as
     solid particles of that size to the model's `particles` populations
     (`population` names one; by default the only one of that mineral). It
     then changes ALK, DIC and the cations only as it dissolves, and is not
@@ -39,7 +39,7 @@ class Dose:
     duration_hours: float = 0.0
     alk_equiv: float | None = None
     dic_equiv: float = 0.0
-    particles: object = None  # particles.SizeDistribution
+    particles: object = None  # coupling.SizeDistribution
     population: str | None = None
     depth_range: tuple[float, float] | None = None
 

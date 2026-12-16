@@ -93,11 +93,6 @@ def test_backends_agree_on_long_time_limits():
     assert max(brucite) / min(brucite) < 1.05
 
 
-def test_saturation_scale_must_exist():
-    state = KeiCO2PythonSolver().co2calc(**_WATER)
-    with pytest.raises(ValueError, match="SR"):
-        saturation(state, "Aragonite", scale="SR")
+def test_saturation_needs_a_known_mineral():
     with pytest.raises(ValueError, match="known minerals"):
-        saturation(state, "Gypsum")
-    phreeqc_state = PhreeqcSolver().co2calc(**_WATER)
-    assert saturation(phreeqc_state, "Brucite", scale="SR") == phreeqc_state.si_brucite
+        saturation(KeiCO2PythonSolver().co2calc(**_WATER), "Gypsum")

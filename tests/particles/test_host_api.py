@@ -10,7 +10,7 @@ from particle_setup import make_column, run_column, start_from_spectrum
 from carbonate_process_model.particles import constants as C
 from carbonate_process_model.particles import ParticleChemistry, ParticleColumn, ParticleError
 from carbonate_process_model.particles.minerals import RateLaw, Nucleation, aragonite, arrhenius, brucite, calcite
-from carbonate_process_model.particles.solver import default_params
+from carbonate_process_model.particles import Params
 from carbonate_process_model.particles.types import State, Tendency
 
 CALCITE_LAW = RateLaw(k_p25=1e-8, k_n25=1e-8, n_p=2.0, e_p=40e3, e_n=20e3)
@@ -47,7 +47,7 @@ def test_column_api_reproduces_the_engine():
 def two_mineral_column(n_layers=4):
     minerals = [brucite(nucleation=Nucleation(J0=1e3)),
                 calcite(rate_law=CALCITE_LAW, nucleation=Nucleation(J0=1e2))]
-    p = default_params()
+    p = Params()
     p.b0_frag, p.alpha_stick = 1e-2, 0.5
     col = ParticleColumn(minerals, [10.0] * n_layers, 1.0, 50.0, 8, params=p)
     st = col.new_state()
@@ -99,7 +99,7 @@ def test_stoichiometry_of_solute_changes():
     No sinking (so nothing is exported) and no nucleation: whatever the
     particles lose or gain, the solution gains or loses, times stoichiometry.
     """
-    p = default_params()
+    p = Params()
     p.cw = 0.0
     p.b0_frag, p.alpha_stick = 1e-2, 0.5
     col = ParticleColumn([brucite(nucleation=Nucleation()), calcite(rate_law=CALCITE_LAW)],
@@ -124,7 +124,7 @@ def test_stoichiometry_of_solute_changes():
 def test_undersaturated_dose_dissolves_and_returns_alkalinity():
     """A brucite dose in undersaturated water hands its Mg and 2 ALK per mol back."""
     law = RateLaw(k_p25=1e-5, k_n25=1e-5)  # dr/dt ~ -0.9 um/h
-    p = default_params()
+    p = Params()
     p.cw = 0.0  # no sinking: everything dissolves in place
     col = ParticleColumn([brucite(rate_law=law)], [5.0], 1.0, 50.0, 8, params=p)
     st = col.new_state()
@@ -154,17 +154,13 @@ def test_add_particles_lognormal_mass_and_sizes():
     assert np.argmax(dN) == np.searchsorted(col.r_edges, 8.0) - 1
 
 
-def test_add_particles_monodisperse_and_by_number():
+def test_add_particles_monodisperse():
     col = ParticleColumn([brucite()], [10.0], 1.0, 100.0, 8)
     st = col.new_state()
     dN, dM = col.add_particles(st, 0, 0, 0.01, median_radius=20.0, gsd=1.0)
     assert np.count_nonzero(dN) == 1
     assert dM.sum() / dN.sum() == pytest.approx(col.minerals[0].cm * 20.0 ** 3, rel=1e-12)
-    w = np.zeros(8)
-    w[[2, 5]] = [1.0, 3.0]
-    dN, dM = col.add_particles(st, "brucite", 0, 0.02, number=w)
-    assert dN[5] / dN[2] == pytest.approx(3.0)
-    assert col.moles(st)["brucite"][0] == pytest.approx(0.03, rel=1e-13)
+    assert col.moles(st)["brucite"][0] == pytest.approx(0.01, rel=1e-13)
 
 
 def test_add_particles_keeps_every_mean_in_its_bin():
@@ -234,8 +230,7 @@ def test_bad_inputs_are_rejected():
     st = col.new_state()
     for kw in [dict(median_radius=np.nan, gsd=1.5), dict(median_radius=np.inf, gsd=1.5),
                dict(median_radius=5.0, gsd=np.nan), dict(median_radius=5.0, gsd=np.inf),
-               dict(median_radius=5.0, gsd=0.9),
-               dict(number=[np.nan] + [1.0] * 7), dict(number=[np.inf] + [0.0] * 7)]:
+               dict(median_radius=5.0, gsd=0.9)]:
         with pytest.raises(ValueError):
             col.add_particles(st, "brucite", 0, 0.1, **kw)
     assert not st.N.any() and not st.M.any()

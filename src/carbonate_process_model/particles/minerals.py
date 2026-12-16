@@ -192,7 +192,7 @@ class Mineral:
 
 def brucite(rate_law=None, nucleation=None, density=C.rho_brucite, **kw):
     """Mg(OH)2. Default rate law: R = k_diss_default (1 - omega) for both
-    signs, no temperature dependence, density 2.30 g/cm^3, power-law
+    signs, no temperature dependence, density 2.39 g/cm^3, power-law
     nucleation with J0 = J0_nuc_default."""
     if rate_law is None:
         rate_law = RateLaw(k_p25=C.k_diss_default, k_n25=C.k_diss_default)

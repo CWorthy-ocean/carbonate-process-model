@@ -96,12 +96,10 @@ class PhreeqcSolver(Solver):
         absorbs any imbalance from the mg/ca/b overrides.
         """
         temp, sal, dic_mol_kg = water.temp, water.sal, water.dic / MMOL_M3_PER_MOL_KG
-        po4_mol_kg, sio3_mol_kg = water.po4 / MMOL_M3_PER_MOL_KG, water.sio3 / MMOL_M3_PER_MOL_KG
+        sio3_mol_kg = water.sio3 / MMOL_M3_PER_MOL_KG  # PO4 is ignored: pitzer.dat has no P
         seawater = seawater_mol_kg(sal, mg=water.mg, ca=water.ca, b=water.b)
         ions = {phreeqc: seawater[name] for name, phreeqc in _PHREEQC_NAMES.items()}
         ions["C(4)"] = dic_mol_kg
-        if po4_mol_kg > 0:
-            ions["P"] = po4_mol_kg
         if sio3_mol_kg > 0:
             ions["Si"] = sio3_mol_kg
         kg_water = kg_water_per_kg(sal)

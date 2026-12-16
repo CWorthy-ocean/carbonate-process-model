@@ -18,12 +18,11 @@ r0_default = 1.0  # um
 
 # Brucite / seawater properties from Moras et al. (2024), Commun. Earth Environ.
 # Stokes settling: ws = (2/9)(rho_p - rho_w) g r^2 / mu
-rho_brucite_si = 2300.0  # kg/m^3 (particle)
-rho_seawater_si = 1025.8  # kg/m^3
+rho_brucite = 2.39  # g/cm^3, as in data/rate_parameters.csv
+rho_brucite_si = 1.0e3 * rho_brucite  # kg/m^3
 mu_seawater_si = 1.0e-3  # Pa s = kg/(m s)
 grav_si = 9.81  # m/s^2
 mw_brucite = 58.3197e-3  # kg/mol Mg(OH)2
-rho_brucite = 2.30  # g/cm^3 (= 2300 kg/m^3)
 
 
 def geometric_cm(rho_p_si):
@@ -45,14 +44,12 @@ cw_stokes_default = (2.0 / 9.0) * grav_si * 1.0e-12 / mu_seawater_si
 
 # Dissolution kinetics (Pokrovsky & Schott 2004; shrinking-core for dt r):
 # R = k*(1-Omega) [mol/m^2/s] ; dt r = -R*Vm. The default rate law of minerals.brucite().
-vm_brucite = mw_brucite / rho_brucite_si  # m^3/mol
 # Far-from-equilibrium area-normalized rate near seawater pH (order-of-magnitude;
 # Pokrovsky & Schott rates span ~1e-11 to 1e-7 mol/m^2/s over pH 12-3)
 k_diss_default = 1.0e-8  # mol/m^2/s
 
 # Turbulence / seawater for shear rate G = sqrt(eps/nu)
 eps_turb_default = 1.0e-8  # m^2/s^3
-T_kelvin_default = 293.15  # K
 k_boltzmann = 1.380649e-23  # J/K
 
 # Fragmentation: b(r) = b0 * G * (r/r*)^xi ; binary equal-split daughters

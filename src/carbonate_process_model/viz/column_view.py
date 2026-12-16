@@ -56,18 +56,9 @@ def _water_cmap():
 
 
 def mixed_layer_depth(h, frame):
-    """h.series["mixed_layer_depth"] if given (None where it spans the whole
-    column); else the depth of the first layer base where Kz falls below half its
-    surface value, from h.profiles["kz"] (per layer); None without either."""
-    if "mixed_layer_depth" in h.series:
-        mld = float(h.series["mixed_layer_depth"][frame])
-        return mld if mld < float(np.sum(h.dz)) else None
-    kz = h.profiles.get("kz")
-    if kz is None:
-        return None
-    k = kz[frame]
-    below = np.nonzero(k < 0.5 * k[0])[0]
-    return float(np.cumsum(h.dz)[below[0]]) if below.size else None
+    """The mixed-layer depth (m) at `frame`; None where it spans the whole column."""
+    mld = float(h.series["mixed_layer_depth"][frame])
+    return mld if mld < float(np.sum(h.dz)) else None
 
 
 DOT_DECADES = 4  # dots show cells down to 10^-4 of the run's largest

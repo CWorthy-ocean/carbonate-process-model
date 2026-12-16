@@ -13,7 +13,7 @@ viscosity, temperature from T and S). Each substep:
      and nucleation, each a conservative transfer
   2. forward-Euler update of N, M; a substep that would drive any N or M
      negative is halved and retried, so nothing is clipped beyond round-off
-  3. (N,M) -> (n0, beta, n), then dissolution/growth as an exact shift of
+  3. (N,M) -> (n0, beta), then dissolution/growth as an exact shift of
      the fitted size distribution over the same substep
 
 Containers (types.py) are modified in place.
@@ -27,9 +27,9 @@ import numpy as np
 
 from . import constants as C
 from .errors import ParticleError
-from .processes import apply_size_advection, compute_tendencies, layer_settling
+from .processes import compute_tendencies, layer_settling, remap_size_advection
 from .spectrum import update_spectrum_from_nm
-from .types import Fluid, Params
+from .types import Fluid
 
 CFL_MAX = 0.5  # largest Courant number for sinking and size advection
 MAX_HALVINGS = 40  # positivity retries per substep before giving up
@@ -40,11 +40,6 @@ _NEG_TOL = 1.0e-9  # relative overshoot below zero treated as round-off
 # aggregation at several per second, and halving the whole column's substep
 # for them would make long runs impractically slow.
 _DUST_TOL = 1.0e-12
-
-
-def default_params():
-    """The default parameters (brucite in seawater); same as Params()."""
-    return Params()
 
 
 def init_bins(bins, r_min=None, r_max=None, n_bins=None):
@@ -78,45 +73,27 @@ def init_bins(bins, r_min=None, r_max=None, n_bins=None):
     bins.r[0] = math.sqrt(bins.r_lo[0] * bins.r_hi[0])
     bins.r[nb - 1] = math.sqrt(bins.r_lo[nb - 1] * bins.r_hi[nb - 1])
 
-    bins.initialized = True
-
 
 def alloc_state(state, n_layers, n_bins):
     """Give state zeroed (n_layers, n_bins) arrays."""
-    state.n_layers = n_layers
-    state.n_bins = n_bins
     shape = (n_layers, n_bins)
     state.N = np.zeros(shape)
     state.M = np.zeros(shape)
     state.n0 = np.zeros(shape)
     state.beta = np.zeros(shape)
-    state.nr = np.zeros(shape)
     state.fit_failed = np.zeros(shape, dtype=bool)
 
 
 def alloc_tendency(tend, n_layers, n_bins):
     """Give tend zeroed rate arrays for n_layers layers and n_bins bins."""
-    tend.n_layers = n_layers
-    tend.n_bins = n_bins
     shape = (n_layers, n_bins)
-    tend.Bn = np.zeros(shape)
-    tend.Bn_vert = np.zeros(shape)
-    tend.Bn_remin = np.zeros(shape)
-    tend.Bn_frag = np.zeros(shape)
-    tend.Bn_agg = np.zeros(shape)
-    tend.Bn_src = np.zeros(shape)
     tend.dNdt = np.zeros(shape)
     tend.dMdt = np.zeros(shape)
     tend.dM_vert = np.zeros(shape)
-    tend.dM_remin = np.zeros(shape)
     tend.dM_frag = np.zeros(shape)
     tend.dM_agg = np.zeros(shape)
     tend.dM_src = np.zeros(shape)
-    tend.diss_M_rate = np.zeros(n_layers)
-    tend.diss_N_rate = np.zeros(n_layers)
-    tend.nuc_N_rate = np.zeros(n_layers)
     tend.nuc_M_rate = np.zeros(n_layers)
-    tend.export_N_rate = 0.0
     tend.export_M_rate = 0.0
 
 
@@ -124,8 +101,8 @@ def cfl_substeps(params, grid, bins, dt, drdt, fluid):
     """Number of equal substeps keeping sinking and size-advection Courant numbers <= CFL_MAX.
 
     drdt is the per-layer radius tendency [um/s]; fluid the per-layer water.
-    The sinking limit uses the fastest
-    settling speed in any layer over the thinnest layer.
+    The sinking limit uses the fastest settling speed in any layer over the
+    thinnest layer.
     """
     ws_max = float(np.max(layer_settling(params, bins, fluid)))
     cfl_sink = ws_max * dt / float(np.min(grid.dz))
@@ -189,18 +166,14 @@ def advance_column(params, grid, bins, state, tend, budget, dt, omega, drdt, flu
         clip_M = np.where(M_new < 0.0, -M_new, 0.0)
         state.N = N_new + clip_N
         state.M = M_new + clip_M
-        budget.clipped_N += clip_N.sum(axis=1)
         budget.clipped_M += clip_M.sum(axis=1)
         budget.nucleated_M += h * tend.nuc_M_rate
-        budget.nucleated_N += h * tend.nuc_N_rate
         budget.export_M += h * tend.export_M_rate
-        budget.export_N += h * tend.export_N_rate
 
         update_spectrum_from_nm(params, bins, state)
-        diss_M, diss_N = apply_size_advection(params, bins, state, tend, h, drdt)
+        diss_M = remap_size_advection(params, bins, state, h, drdt)
         if not (np.all(np.isfinite(state.N)) and np.all(np.isfinite(state.M))):
             raise ParticleError("size advection gave non-finite N or M")
         budget.dissolved_M += diss_M
-        budget.dissolved_N += diss_N
         budget.n_substeps += 1
         t += h

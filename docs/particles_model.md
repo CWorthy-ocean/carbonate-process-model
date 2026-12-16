@@ -35,10 +35,10 @@ model needs in order to return the dissolved Mg and alkalinity to the water.
 | Process | What it represents | Formulation |
 |---|---|---|
 | **Sinking** | Particles settle, larger ones faster, and faster in warm water | Stokes settling (Moras et al. 2024) at each layer's seawater density and viscosity, from its temperature and salinity: density from the one-atmosphere equation of state (UNESCO 1981; Millero & Poisson 1981), viscosity from Sharqawy, Lienhard & Zubair (2010). A 1 µm brucite particle sinks about 1 cm/h at μ = 10⁻³ Pa s, 0.82 cm/h at 15 °C and S 35 |
-| **Dissolution / growth** | Particles shrink in undersaturated water and grow in supersaturated water | Saturation Ω from the host model; surface rate law per mineral, by default Pokrovsky & Schott (2004) for brucite |
+| **Dissolution / growth** | Particles shrink in undersaturated water and grow in supersaturated water | Saturation Ω from the host model; surface rate law per mineral; `brucite()`'s default rate is a placeholder |
 | **Fragmentation** | Turbulence breaks particles into two equal halves | Breakup rate increases with size and with the layer's shear rate G |
 | **Aggregation** | Particles collide and stick | Brownian, turbulent-shear, and differential-settling collision kernels, each from the layer's water: Brownian ∝ T/μ, shear rate G = √(ε/ν) with ν = μ/ρ, and the layer's settling speeds |
-| **Nucleation** | New particles form in supersaturated water | Power-law or classical-nucleation-theory (CNT) rate into the bin holding `r_nuc`; or, under the host API, the induction-time law: a burst of seeds once a layer free of the mineral has been supersaturated long enough |
+| **Nucleation** | New particles form in supersaturated water | Power-law or classical-nucleation-theory (CNT) rate into the bin holding `r_nuc`; or the induction-time law: a burst of seeds once a layer free of the mineral has been supersaturated long enough |
 
 Each process can be switched off independently (for example by setting its
 rate constant to zero), which is how the tests isolate them.

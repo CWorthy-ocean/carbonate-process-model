@@ -17,7 +17,7 @@ describe what the Fortran still has.
 
 | Change | Why | Fortran |
 |---|---|---|
-| `cm` defaults to solid spheres, (4/3)·π·ρ_p, from the new `geometric_cm(rho_p)` (9.634e-12 g/µm³ for brucite), instead of 1e-12 | With 1e-12, M was about 9.6× smaller than the particles' real mass, so the mass lost by shrinking did not equal rate × area × molar mass, and M could not be converted to moles | `ss_constants.F90` (`cm_default`), `ss_types.F90` default; remove `cm` from the example `sspec.in` files |
+| `cm` defaults to solid spheres, (4/3)·π·ρ_p, from the new `geometric_cm(rho_p)` (1.001e-11 g/µm³ for brucite at 2.39 g/cm³; the Fortran has 2.30), instead of 1e-12 | With 1e-12, M was about 9.6× smaller than the particles' real mass, so the mass lost by shrinking did not equal rate × area × molar mass, and M could not be converted to moles | `ss_constants.F90` (`cm_default`), `ss_types.F90` default; remove `cm` from the example `sspec.in` files |
 | The namelist reader derives the molar volume `vm` from `rho_p`, `cm` from `rho_p` when `rho_p` is given without `cm`, and the Stokes prefactor `cw` from `mu_w` when `mu_w` is given without `cw` | Keeps M as the true mass when the particle density changes, and sinking consistent with the viscosity | `ss_io.F90` |
 
 ## Mass-conserving transfers
@@ -31,7 +31,7 @@ transfer different masses and leaked mass.
 |---|---|---|---|
 | Sinking | Number flux `n(r_centre)·ws·dr` | Finite-volume flux of the tracers: `ws·N` and `ws·M` | `compute_vertical_flux_divergence` |
 | Size advection (dissolution / growth) | Edge flux from the upwind bin's centre value `n(r_centre)`; mass change `Bn·m(r_centre)·dr + N·dm/dt(r_centre)` | Exact shift of the fitted size distribution by δ = (dr/dt)·h each substep (`remap_size_advection`). The slice that crosses a bin edge moves to the neighbouring bin with its shifted mass (Gauss–Legendre integrals of n(r)·m(r+δ)), and the rest stays. Every packet lands inside its destination bin's range, so a bin's mean particle size stays in the bin. Number is conserved exactly, and dissolved mass is the drop in total particle mass. Cells with no usable fit move as one packet at their mean radius. An earlier edge-flux version of this change let mean sizes drift out of their bins, and mass then grew without bound | `compute_size_flux_divergence`, `map_Bn_to_NM_tendencies` (replaced) |
-| Shrinking below `r_min` | Particles and their mass deleted | Mass counted as dissolved, number as `dissolved_N` | same |
+| Shrinking below `r_min` | Particles and their mass deleted | Mass counted as dissolved | same |
 | Growing past `r_max` | Particles and their mass deleted | No outflow: particles stay in the largest bin and keep growing (as one packet once the bin's mean size passes `r_max`). They still sink at that bin's centre speed, which underestimates sinking for particles far past `r_max`; choose `r_max` to cover the sizes reached | same |
 | Fragmentation | Breakup `b·n(r_centre)·dr`; bin 0 lost its particles (no daughter bin) | Breakup `b·N`; the parent's mean mass `b·M` moves to the daughter bin; bin 0 does not fragment | `compute_fragmentation` |
 | Aggregation | Collision rate from `n(r_centre)·dr`; mass from bin-centre masses | Collision rate `α·β_ij·N_i·N_j`; each parent loses its bin's mean mass and the product bin gains both | `compute_aggregation` |
@@ -39,11 +39,10 @@ transfer different masses and leaked mass.
 
 `compute_Bn_terms` and `map_Bn_to_NM_tendencies` are replaced by
 `compute_tendencies` (sinking, fragmentation, aggregation and nucleation,
-stepped by forward Euler) and `apply_size_advection` (the remap above). The `Bn_*` arrays are still filled (number tendency per
-µm) as diagnostics. New per-process mass tendencies `dM_*` sit beside them,
-along with per-layer exchange rates with the solution (`diss_M_rate`,
-`diss_N_rate`, `nuc_M_rate`, `nuc_N_rate`) and the column export rates
-(`export_M_rate`, `export_N_rate`) (`ss_types.F90`, `SSTendency`; Python `Tendency`).
+stepped by forward Euler) and `remap_size_advection` (the remap above). The `Bn_*` arrays (number tendency per µm) are
+gone from the Python. Per-process mass tendencies `dM_*` replace them, along with
+the nucleation and export rates (`nuc_M_rate`, `export_M_rate`) (`ss_types.F90`,
+`SSTendency`; Python `Tendency`).
 
 ## Time stepping
 
@@ -51,14 +50,14 @@ along with per-layer exchange rates with the solution (`diss_M_rate`,
 |---|---|---|
 | Each `dt` is split into equal substeps so the sinking Courant number and the size shift per substep (relative to the narrowest bin) stay ≤ 0.5 (`CFL_MAX`). Each substep: Euler for sinking, fragmentation, aggregation and nucleation, then the size-advection remap over the same h | At dt = 3600 s on 10 m layers the 75 µm bin had a Courant number near 5.6, which is unstable | `particles_step`, `particles_solve_column` |
 | A substep that would make any N or M negative (beyond a relative 1e-9) is halved and retried, up to 40 times (`MAX_HALVINGS`); otherwise the step fails with the new code 6 (`SS_ERR_STEP` in Fortran; Python raises `ParticleError`) | Before, negatives were silently clipped to zero (`fortran_max0`), destroying mass | same; `ss_constants.F90` |
-| Remaining round-off negatives are zeroed and the mass added is reported (`clipped_M`, `clipped_N`) | So the budget still closes | same |
+| Remaining round-off negatives are zeroed and the mass added is reported (`clipped_M`) | So the budget still closes | same |
 | Overshoot below zero that is smaller than 1e-12 of the layer's total N or M (`_DUST_TOL`) is zeroed and reported as clipped, without halving | Nearly empty bins next to a dense population lose their few particles to aggregation at several per second. Halving the whole column's substep for them made one 72-hour stress case take 18.6 hours; with the tolerance it takes minutes, and the clipped amount stays below about 1e-10 of the column | same |
 
 ## Reporting
 
 | Change | Fortran |
 |---|---|
-| `solve_column` takes an optional `Budget` (returned) and fills it with what the call exchanged: `dissolved_M/N`, `nucleated_M/N`, `clipped_M/N` per layer; `export_M/N` for the column; `n_substeps`; `fit_failures` | `ss_core.F90`, `ss_types.F90` (new type) |
+| `solve_column` took an optional `Budget` and filled it with what the call exchanged; `advance_column` now does: `dissolved_M`, `nucleated_M`, `clipped_M` per layer; `export_M` for the column; `n_substeps` | `ss_core.F90`, `ss_types.F90` (new type) |
 | `update_spectrum_from_nm` records `state.fit_failed`: cells with N > 0 and M > 0 whose mean mass no power law in the bin can reproduce, whether the fit failed or fell back to `beta_init` (`n0_beta_from_nm_array(..., return_fallback=True)` exposes the fallback). Size advection moves those cells as one packet | `ss_spectrum.F90`, `ss_types.F90` |
 | `run_steady_track` drives `solve_column` hourly and reports number and mass budgets from `Budget`; the `L_rmax` column is gone | `run_steady_track.F90` |
 
@@ -94,7 +93,7 @@ exactly.
 |---|---|
 | The engine takes per-layer Ω and dr/dt as arguments: `advance_column(params, grid, bins, state, tend, budget, dt, omega, drdt, fluid)` is its single entry point, and `cfl_substeps`, `compute_tendencies`/`compute_nucleation` and the size-advection remap receive them from it. `ParticleColumn` passes the host's values; `solve_column` computes brucite Ω from Mg, T, S, pH and dr/dt from `k_diss` once per call (`builtin_omega_drdt`) and passes them in. Nothing in the engine reads chemistry from the environment any more | `ss_core.F90` (`particles_step` becomes this routine), `ss_physics.F90` (pass Ω and dr/dt down instead of computing them from `SSEnv`) |
 | New `minerals.py`: `Mineral` (molar mass, density, stoichiometry, rate law, nucleation), with `brucite`, `calcite` and `aragonite`. The surface rate law takes the box model's form, growth `k_p (Ω − 1)^n_p` and dissolution `(k_a a_H^order + k_n)(1 − Ω)`, each Arrhenius in temperature, times roughness. The default brucite is the original `k_diss (1 − Ω)` | new module |
-| New `column.py`: `ParticleColumn` carries several minerals (no mixed aggregates), takes `ParticleChemistry` (Ω per mineral, pH, temperature) from the host, and returns `ParticleStepResult` (solute changes in mol/m³ per species, export, diagnostics). Clipped mass is taken from the solution so elements are conserved. `add_particles` adds a dose of solid with a lognormal or per-bin size distribution. Errors raise `ParticleError` | replaces `ss_roms.F90`; the coupling to MARBL in ROMS should follow this interface |
+| New `column.py`: `ParticleColumn` carries several minerals (no mixed aggregates), takes `ParticleChemistry` (Ω per mineral, pH, temperature) from the host, and returns `ParticleStepResult` (solute changes in mol/m³ per species, export, diagnostics). Clipped mass is taken from the solution so elements are conserved. `add_particles` adds a dose of solid with a lognormal size distribution. Errors raise `ParticleError` | replaces `ss_roms.F90`; the coupling to MARBL in ROMS should follow this interface |
 | `particles_roms.py` (module-level state) is removed; `column.py` replaces it | `ss_roms.F90` |
 | `SSEnv` no longer stores hydroxide (`oh`): nothing read it once Ω came from Ksp* | `ss_types.F90`, `ss_core.F90` (`particles_setup_env`) |
 | Brucite Ω without a host now uses the box model's seawater Ksp*(T, S), calibrated to PHREEQC (the package's `chemistry.base.brucite_ksp_star`), computed once per `solve_column` call from the layer's Mg, T, S and pH (which are fixed within a call). The fixed Ksp = 10^-10.4 (a thermodynamic constant applied to total concentrations, which gave an Ω about 14× too large) is removed, with `params.ksp`, its namelist key and `brucite_omega(params, mg, oh)` | `ss_physics.F90` (`brucite_omega`), `ss_constants.F90`, `ss_io.F90` |
@@ -117,7 +116,7 @@ interface.
 |---|---|
 | Status codes are replaced by exceptions. `ParticleError` (`errors.py`) is raised when a step fails (the new `SS_ERR_STEP` = 6); bad arguments raise `ValueError`. The spectrum fit returns a boolean `ok` mask instead of per-cell codes | `ierr` arguments throughout; `ss_constants.F90` codes |
 | The bit-level trace (`particles_trace.py`, `SS_TRACE_FILE`), Fortran number formatting (`fortran_format.py`), and the Fortran intrinsic emulators (`fortran_sum`, `fortran_nint`, `stop`, `HUGE`, `TINY`, `particles_free_*`) are removed. State files and printed output use Python formatting: the same numbers, but `1.234500E+00` rather than `0.1235E+01`, and three-digit exponents keep the `E` | `ss_trace.F90`; output formats in `ss_io.F90` and the drivers |
-| `Params()` holds the defaults; `default_params()` returns it | `particles_default_params` |
+| `Params()` holds the defaults | `particles_default_params` |
 
 ### Removed from the Python
 
@@ -129,17 +128,18 @@ counterpart any more. They are in the repository's history up to commit `fe25aeb
 | `solve_column`, `builtin_omega_drdt`, `setup_env`, `setup_uniform_grid`, `init_state_from_spectrum`, `Env`, and the `Params` fields `dt`, `n_steps`, `n0_init`, `k_diss`, `allow_growth` (each mineral's rate law sets growth and dissolution) | `particles_solve_column`, `SSEnv`, `SSParams` |
 | `particles/chemistry.py`: $K_W$, hydroxide and brucite Ω. The same Ω formula is `omega_brucite` and `brucite_ksp_star` in the package's `chemistry/base.py` | `ss_physics.F90` |
 | `particles/namelist.py` and `examples/particles_namelist/` (the column, pH-gradient and steady-track runs) | `ss_io.F90`, `ss_main.F90`, `run_ph_gradient.F90`, `run_steady_track.F90` |
+| Diagnostics nothing read: `Bn_*`, n(r) at the bin centre (`nr`), particle-number budgets, layer depths, `fit_failures`; and the constant-water fallback (`Params.rho_w`, `T_kelvin`) | `SSTendency`, `SSState`, `SSGrid`, `SSParams` |
 | The one-cell spectrum functions (`nm_from_n0_beta`, `n0_beta_from_nm`, `integrate_N`, `integrate_M`, `spectrum_n`, `particle_mass`) and `dissolution_rate`, `radius_tendency` (now `Mineral.radius_tendency`) | `ss_spectrum.F90`, `ss_physics.F90` |
 
-Python modules and their Fortran counterparts (in `ucla-roms/the particles model/src`):
+Python modules and their Fortran counterparts (in the Fortran particles model's `src/`, in ucla-roms):
 
 | Python | Fortran | Names that changed (Python ← Fortran) |
 |---|---|---|
-| `solver.py` | `ss_core.F90` | `advance_column` ← `particles_step` (now takes Ω and dr/dt); `default_params`, `init_bins`, `alloc_state`, `alloc_tendency` ← the same with `ss_`; `cfl_substeps` is new |
-| `processes.py` | `ss_physics.F90` | point functions unchanged (`settling_velocity`, `shear_rate`, `breakup_frequency`, `collision_kernel` now take an optional per-layer `fluid`; `nucleation_rate`, `find_bin`); `layer_settling` is new; `compute_tendencies` + `apply_size_advection`/`remap_size_advection` ← `compute_Bn_terms`, `compute_size_flux_divergence`, `map_Bn_to_NM_tendencies`; `compute_sinking` ← `compute_vertical_flux_divergence`; `compute_fragmentation`, `compute_aggregation`, `compute_nucleation` unchanged |
+| `solver.py` | `ss_core.F90` | `advance_column` ← `particles_step` (now takes Ω and dr/dt); `init_bins`, `alloc_state`, `alloc_tendency` ← the same with `ss_`; `cfl_substeps` is new |
+| `processes.py` | `ss_physics.F90` | point functions unchanged (`settling_velocity`, `shear_rate`, `breakup_frequency`, `collision_kernel` now take the layer's water; `nucleation_rate`, `find_bin`); `layer_settling` is new; `compute_tendencies` + `remap_size_advection` ← `compute_Bn_terms`, `compute_size_flux_divergence`, `map_Bn_to_NM_tendencies`; `compute_sinking` ← `compute_vertical_flux_divergence`; `compute_fragmentation`, `compute_aggregation`, `compute_nucleation` unchanged |
 | `seawater.py` | — (new; belongs in `ss_physics.F90`) | `seawater_density`, `seawater_viscosity`, `fluid_from_ts` |
 | `spectrum.py` | `ss_spectrum.F90` | `n0_beta_from_nm_array` ← `n0_beta_from_nm`; `update_spectrum_from_nm` unchanged |
-| `types.py` | `ss_types.F90` | `Params`, `Grid`, `Bins`, `State`, `Tendency` ← `SSParams` … `SSTendency`; `Budget` and `Fluid` are new; `build_vertical_grid` ← `particles_build_vertical_grid`; `alloc_budget` is new; `particles_free_*` removed |
+| `types.py` | `ss_types.F90` | `Params`, `Grid`, `Bins`, `State`, `Tendency` ← `SSParams` … `SSTendency`; `Budget` and `Fluid` are new; `alloc_budget` is new; `particles_free_*` removed |
 | `constants.py` | `ss_constants.F90` | status codes moved to `errors.py` |
 | `errors.py` | `ss_constants.F90` (`SS_OK`, `SS_ERR_*`) | `ParticleError` |
 | `column.py`, `minerals.py` | — (replace `ss_roms.F90`) | new: the host coupling |

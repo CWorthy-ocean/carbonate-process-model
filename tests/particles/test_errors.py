@@ -4,16 +4,10 @@ import numpy as np
 import pytest
 
 from particle_setup import OMEGA_UNDER, make_column
-from carbonate_process_model.particles import Params, ParticleError, default_params
+from carbonate_process_model.particles import ParticleError
 from carbonate_process_model.particles.seawater import fluid_from_ts
 from carbonate_process_model.particles.solver import advance_column, alloc_state, alloc_tendency, init_bins
 from carbonate_process_model.particles.types import Bins, Budget, State, Tendency, alloc_budget
-
-
-def test_params_defaults():
-    assert default_params() == Params()
-    p = Params()
-    assert p.cw > 0.0 and p.vm > 0.0 and p.mu_w > 0.0
 
 
 def test_setup_rejects_bad_input():

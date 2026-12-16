@@ -79,7 +79,7 @@ movies/
 - `brucite_slurry_movie.py` — two brucite slurry doses into a 120 m column with a 20 m mixed layer,
   sinking and dissolving; no CaCO₃ can form. Writes `movies/brucite_slurry/brucite_slurry_simple.mp4`, the same
   movie as a looping `.gif`, and, beside them, `movies/brucite_slurry/brucite_slurry_simple.md`: every parameterization, value and source, the placeholders, and the
-  run's results. About 3 minutes.
+  run's results. About a minute and a half.
 - `runaway_aragonite_movie.py` — secondary precipitation: two NaOH doses into a 12 m mixed layer. The
   first stays in solution; the second forms brucite (placeholder growth rate), then aragonite
   (the package's onset and growth, tuned in `ringham2024/`), in water like those experiments', which removes more alkalinity than the

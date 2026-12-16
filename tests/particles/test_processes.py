@@ -34,8 +34,6 @@ def mean_radius(b, s, k):
 def assert_nonneg(s):
     assert np.all(s.N >= 0.0), 'N non-negative'
     assert np.all(s.M >= 0.0), 'M non-negative'
-    if s.nr is not None:
-        assert np.all(s.nr >= 0.0), 'n(r) non-negative'
 
 
 def test_larger_particles_sink_faster():
@@ -48,14 +46,13 @@ def test_larger_particles_sink_faster():
     tmp = RunParams()
     params.cw = tmp.cw
     params.rho_p = tmp.rho_p
-    params.rho_w = tmp.rho_w
     params.n_steps = 10
     params.dt = 3600.0
     state, tend = State(), Tendency()
 
     run_column(params, grid, water, bins, state, tend)
-    ws_lo = settling_velocity(params, bins.r[0])
-    ws_hi = settling_velocity(params, bins.r[nb - 1])
+    surface = fluid_from_ts(water.temp_c[0], water.salt[0])
+    ws_lo, ws_hi = settling_velocity(params, bins.r[[0, nb - 1]], surface.rho_w, surface.mu_w)
     assert ws_hi > ws_lo, 'ws increases with r'
     mean_top = mean_radius(bins, state, 0)
     mean_bot = mean_radius(bins, state, nz - 1)
@@ -137,8 +134,8 @@ def test_fragmentation_limits_large_particles():
 
     params.b0_frag = 1.0e-2
     params.n_steps = 10
-    b_lo = breakup_frequency(params, bins.r[0])
-    b_hi = breakup_frequency(params, bins.r[nb - 1])
+    fluid = fluid_from_ts(water.temp_c[0], water.salt[0])
+    b_lo, b_hi = breakup_frequency(params, bins.r[[0, nb - 1]], fluid.rho_w, fluid.mu_w)
     assert b_hi > b_lo, 'breakup frequency increases with r'
 
     run_column(params, grid, water, bins, state, tend)
@@ -235,7 +232,7 @@ def test_thresholds():
 
 
 def test_fragmentation_adds_number_aggregation_removes_it():
-    """Fragmentation increases N; aggregation decreases N and roughly conserves M."""
+    """Fragmentation increases N; aggregation decreases N; both conserve M."""
     _, grid, water, bins = box(OMEGA_UNDER)
     params = RunParams()
     physics_off(params)
@@ -250,8 +247,7 @@ def test_fragmentation_adds_number_aggregation_removes_it():
     N1 = np.sum(state.N)
     M1 = np.sum(state.M)
     assert N1 > N0, 'fragmentation increases number'
-    # Require that breakup does not create mass.
-    assert M1 <= M0 * 1.01, 'fragmentation does not create mass'
+    assert abs(M1 - M0) <= 1.0e-9 * M0, 'fragmentation conserves mass'
 
     params = RunParams()
     physics_off(params)
@@ -266,7 +262,7 @@ def test_fragmentation_adds_number_aggregation_removes_it():
     N1 = np.sum(state.N)
     M1 = np.sum(state.M)
     assert N1 < N0, 'aggregation decreases number'
-    assert abs(M1 - M0) <= 0.35 * max(M0, 1.0e-30), 'aggregation roughly conserves mass'
+    assert abs(M1 - M0) <= 1.0e-9 * M0, 'aggregation conserves mass'
 
 
 def test_default_physics_stays_non_negative():
@@ -282,13 +278,9 @@ def test_sinking_number_budget():
     """Sinking number budget: column N lost ≈ bottom flux."""
     nz = 5
     _, grid, water, bins = box(OMEGA_UNDER, n_layers=nz)
-    nb = bins.n_bins
     params = RunParams()
     physics_off(params)
-    tmp = RunParams()
-    params.cw = tmp.cw
-    params.rho_p = tmp.rho_p
-    params.rho_w = tmp.rho_w
+    params.cw = RunParams().cw
     params.n_steps = 1
     params.dt = 600.0
     state, tend = State(), Tendency()
@@ -298,17 +290,13 @@ def test_sinking_number_budget():
     for k in range(nz):
         colN0 = colN0 + np.sum(state.N[k, :]) * float(grid.dz[k])
     bottom = fluid_from_ts(water.temp_c[-1], water.salt[-1])  # the bottom layer's water
-    leave = 0.0
-    for i in range(nb):
-        leave = leave + float(state.nr[nz - 1, i]) * settling_velocity(params, bins.r[i], bottom) * \
-            float(bins.r_hi[i] - bins.r_lo[i])
+    leave = float((state.N[-1] * settling_velocity(params, bins.r, bottom.rho_w, bottom.mu_w)).sum())
     run_column(params, grid, water, bins, state, tend)
     colN1 = 0.0
     for k in range(nz):
         colN1 = colN1 + np.sum(state.N[k, :]) * float(grid.dz[k])
-    dt_tot = params.dt
     assert colN1 < colN0, 'column-integrated N decreases with open bottom'
-    assert abs((colN0 - colN1) - leave * dt_tot) <= 0.25 * max(leave * dt_tot, 1.0), \
+    assert abs((colN0 - colN1) - leave * params.dt) <= 0.05 * leave * params.dt, \
         'Delta column N ≈ bottom number flux * dt'
 
 

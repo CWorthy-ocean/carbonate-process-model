@@ -10,7 +10,7 @@ import xarray as xr
 from carbonate_process_model.box import Dose
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.column import CarbonateColumnModel
-from carbonate_process_model.water_column import WaterColumnOnGrid, load_profiles, load_roms_column, load_water_column
+from carbonate_process_model.water_column import WaterColumnOnGrid, load_roms_column, load_water_column
 
 EXAMPLE = Path(__file__).parents[2] / "examples" / "water_column"
 spec = importlib.util.spec_from_file_location("make_synthetic_roms", EXAMPLE / "make_synthetic_roms.py")
@@ -143,10 +143,3 @@ def test_bottom_up_negative_depths():
     ds = xr.Dataset({"T": ("z", [1.0, 2.0, 3.0])}, coords={"z": [-30.0, -20.0, -10.0]})
     wc = load_water_column(ds, {"temp": "T"}, depth="z")
     np.testing.assert_array_equal(wc.temp[0], [3.0, 2.0, 1.0])
-
-
-def test_profiles_from_csv(tmp_path):
-    (tmp_path / "p.csv").write_text("depth,dic,temp\n0,2000,20\n10,2100,10\n")
-    got = load_profiles(tmp_path / "p.csv", np.array([5.0, 20.0]))
-    np.testing.assert_allclose(got["dic0"], [2050.0, 2100.0])
-    np.testing.assert_allclose(got["temp"], [15.0, 10.0])

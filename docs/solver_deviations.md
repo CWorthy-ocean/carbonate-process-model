@@ -117,8 +117,8 @@ is 0.0027 lower) and K_F (0.09 lower, negligible at seawater pH). CWTD23's stoic
 two families: KeiCO2Python's pH matches PyCO2SYS's once PyCO2SYS is given its K_W and K_Si, and
 PyCO2SYS matches MarChemSpec's once given MarChemSpec's constants (both to better than 10⁻⁵ pH).
 
-`kei_CO2.f90` itself uses Mehrbach et al. K1/K2 as refit by Dickson & Millero (1987), on the
-seawater scale. It solves by Newton–bisection in [H⁺] with a 1e-10 tolerance and a 4–10
+`kei_CO2.f90` uses the same Lueker (2000) K1/K2 (the original used Mehrbach et al. as refit by
+Dickson & Millero 1987, on the seawater scale). It solves by Newton–bisection in [H⁺] with a 1e-10 tolerance and a 4–10
 bracket, in 32-bit.
 
 Why:

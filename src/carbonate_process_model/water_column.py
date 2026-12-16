@@ -38,7 +38,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import xarray as xr
 
 PROFILES = ("dic", "alk", "po4", "sio3", "temp", "sal")
@@ -278,14 +277,3 @@ class WaterColumnOnGrid:
             return {name: v[0] for name, v in self.values.items()}
         f = float(np.clip((days - self.days[i]) / (self.days[i + 1] - self.days[i]), 0.0, 1.0))
         return {name: (1.0 - f) * v[i] + f * v[i + 1] for name, v in self.values.items()}
-
-
-def load_profiles(path: str | Path, depth: np.ndarray) -> dict[str, np.ndarray]:
-    """Starting profiles from a CSV with a `depth` column (m) and any of dic, alk,
-    temp, sal, po4, sio3, interpolated to `depth` (a model's `depth`): keyword
-    arguments for `CarbonateColumnModel.run`."""
-    table = pd.read_csv(path).sort_values("depth")
-    names = [n for n in PROFILES if n in table]
-    if not names or table[["depth", *names]].isna().any().any():
-        raise ValueError(f"{path!s} must have a depth column and some of {list(PROFILES)}, without blanks.")
-    return {"dic0" if n == "dic" else n: np.interp(depth, table["depth"], table[n]) for n in names}

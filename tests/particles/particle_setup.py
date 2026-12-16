@@ -13,9 +13,8 @@ from carbonate_process_model.particles import RateLaw, brucite
 from carbonate_process_model.particles import constants as C
 from carbonate_process_model.particles.seawater import fluid_from_ts
 from carbonate_process_model.particles.solver import advance_column, alloc_state, alloc_tendency, init_bins
-from carbonate_process_model.particles.spectrum import _integrate_power, update_spectrum_from_nm
-from carbonate_process_model.particles.types import (Bins, Budget, Grid, Params, alloc_budget,
-                                                     build_vertical_grid)
+from carbonate_process_model.particles.spectrum import _integrate_power
+from carbonate_process_model.particles.types import Bins, Budget, Grid, Params, alloc_budget
 
 # Brucite saturation of seawater (Mg 53 mol/m^3, S 35) at 15 C
 OMEGA_UNDER = 9.0e-4  # pH 8.1
@@ -54,7 +53,6 @@ def physics_off(p):
 def make_column(omega, n_layers=1, dz=10.0, n_bins=6, temp_c=15.0, r_min=1.0, r_max=50.0):
     """(params, grid, water, bins) for a uniform column; omega is a scalar or one value per layer."""
     grid, bins = Grid(n_layers=n_layers, dz=np.full(n_layers, dz)), Bins()
-    build_vertical_grid(grid)
     init_bins(bins, r_min, r_max, n_bins)
     water = Water(*(np.ones(n_layers) * a for a in (omega, temp_c, 35.0)))
     return RunParams(), grid, water, bins
@@ -90,5 +88,4 @@ def run_column(params, grid, water, bins, state, tend):
     fluid = fluid_from_ts(water.temp_c, water.salt)
     for _ in range(params.n_steps):
         advance_column(params, grid, bins, state, tend, budget, params.dt, water.omega, drdt, fluid)
-    update_spectrum_from_nm(params, bins, state)
     return budget

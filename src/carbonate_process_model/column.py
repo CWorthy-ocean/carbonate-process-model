@@ -207,8 +207,7 @@ class CarbonateColumnModel:
         """Run for `days` days; returns an xarray Dataset (units in its attributes).
 
         `dic0`, `alk` (mmol/m^3, the starting water), `temp`, `sal`, `po4` and
-        `sio3` are each one value, or one per layer (`water_column.load_profiles`
-        reads them from a CSV). Each must be left out if the model's
+        `sio3` are each one value, or one per layer. Each must be left out if the model's
         `water_column` has it, and given if not (defaults: `po4` and `sio3` 0,
         `atm_co2` 420, `atm_pressure` 1). The other arguments are as for
         `CarbonateBoxModel.run`. `output_every`: s between outputs, a whole
@@ -429,7 +428,7 @@ class CarbonateColumnModel:
             d = result.diagnostics[p.label]
             active = np.abs(d["dissolved_mol"]) + d["nucleated_mol"] > 1e-9  # mol/m^3
             if active.any():
-                a, b = (saturation(s, p.mineral, p.scale)[active] / p.solubility_factor for s in (old, new))
+                a, b = (saturation(s, p.mineral)[active] / p.solubility_factor for s in (old, new))
                 allowed = self.omega_tolerance * np.maximum(np.abs(a - 1.0), 0.2)
                 worst = max(worst, float(np.max(np.abs(b - a) / allowed)))
         return worst
@@ -442,7 +441,8 @@ class CarbonateColumnModel:
             mg=hour["mg"] + solutes[:, _MG], sio3=hour["sio3"] + solutes[:, _SI], temp=hour["temp"], sal=hour["sal"],
             kz=np.append(hour["kz"], 0.0), ph=state.ph, pco2=state.pco2surf, co2star=state.co2star, co3=state.co3,
             omega_aragonite=state.omega_aragonite, omega_calcite=state.omega_calcite,
-            omega_brucite=state.omega_brucite, wind=hour["wind"], atm_co2=hour["atm_co2"], mixed_layer_depth=hour["mixed_layer_depth"], **series,
+            omega_brucite=state.omega_brucite, wind=hour["wind"], atm_co2=hour["atm_co2"],
+            mixed_layer_depth=hour["mixed_layer_depth"], **series,
             **{f"particle_{name}": v for name, v in totals.items()})
         if self.particles is not None:
             held = self.particles.state

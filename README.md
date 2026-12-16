@@ -174,6 +174,9 @@ ds = model.run(days=1, wind=7.0, doses=[Dose(0, "NaOH", 1e-4, depth_range=(0, 10
 ds.to_netcdf("run.nc")
 ```
 
+The extra CO2 taken up because of the dose, against the same run without it, is
+`column.column_additional_uptake(model, days=1, wind=7.0, doses=[...])`.
+
 Without a file, give the layers, the mixing and the water: `CarbonateColumnModel(solver, dz=4.0, n_layers=30,
 mixed_layer_depth=20.0)` and `run(dic0=..., alk=..., temp=..., sal=..., ...)`. The step and its assumptions are in
 `column.py`'s docstring; what a ROMS file must hold is in `load_roms_column`'s.

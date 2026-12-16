@@ -16,7 +16,7 @@ The particles model itself never imports the rest of the package.
 Rate constants come from `kinetics.rate_law` (data/rate_parameters.csv) and
 stoichiometry from `chemistry.base.REAGENTS`, so there is one source for both.
 
-A population's saturation is `kinetics.saturation(state, mineral, scale) /
+A population's saturation is `kinetics.saturation(state, mineral) /
 solubility_factor`, as for `MineralKinetics`. The same mineral may appear in
 `CarbonateBoxModel(minerals=...)` and here; the two populations then compete
 for the same saturation and the same Mg/ALK, and if both nucleate, nucleation
@@ -26,7 +26,7 @@ is counted twice.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -48,17 +48,10 @@ KG_PER_M3 = MOL_M3_PER_MOL_KG  # seawater density, kg/m^3 (base.RHO_SW)
 @dataclass(frozen=True)
 class SizeDistribution:
     """Sizes of dosed particles: a lognormal in radius by number (`median_radius`
-    in um, geometric standard deviation `gsd` >= 1; gsd = 1 is monodisperse),
-    or `number`, the relative number of particles in each size bin."""
+    in um, geometric standard deviation `gsd` >= 1; gsd = 1 is monodisperse)."""
 
-    median_radius: float | None = None
-    gsd: float | None = None
-    number: tuple | None = None
-
-    def __post_init__(self):
-        lognormal = self.median_radius is not None and self.gsd is not None
-        if lognormal == (self.number is not None):
-            raise ValueError("give either median_radius and gsd, or number")
+    median_radius: float
+    gsd: float
 
 
 @dataclass(frozen=True)
@@ -87,7 +80,6 @@ class ParticlePopulation:
     overrides: dict = field(default_factory=dict)
     nucleation: object = None
     allow_growth: bool = True
-    scale: str = "omega"
     solubility_factor: float = 1.0
 
     @property
@@ -140,24 +132,23 @@ def particle_mineral(pop: ParticlePopulation):
 class SizeResolvedParticles:
     """Particle populations for `CarbonateBoxModel` or `CarbonateColumnModel` (`particles=...`).
 
-    `r_min`, `r_max` (um) and `n_bins` set the size bins. `settling=False`
-    stops particles sinking. `params` (a `particles.Params`)
-    sets the shared physics: turbulence, fragmentation, aggregation.
+    `r_min`, `r_max` (um) and `n_bins` set the size bins. `params` (a `particles.Params`)
+    sets the shared physics: turbulence, fragmentation, aggregation, and sinking
+    (`cw=0` stops it).
 
     Both models call `reset` once per run, then each step `dose` (solid
     doses) and `dilute`. After the carbonate solve the box calls `step`, which
     returns its solute changes, and `record` for its output row; the column
-    calls `step_layers` and keeps its own totals and output. An instance holds the particles of the run in progress, so
-    give each model its own; don't share one between models run in parallel.
+    calls `step_layers` and keeps its own totals and output. An instance
+    holds the particles of the run in progress, so give each model its own; don't share one between models run in parallel.
     """
 
-    def __init__(self, populations, *, r_min=1.0, r_max=100.0, n_bins=8, settling=True, params=None):
+    def __init__(self, populations, *, r_min=1.0, r_max=100.0, n_bins=8, params=None):
         self.populations = tuple(populations)
         labels = [p.label for p in self.populations]
         if not labels or len(set(labels)) != len(labels):
             raise ValueError(f"need populations with distinct names, got {labels}")
         self.r_min, self.r_max, self.n_bins = r_min, r_max, n_bins
-        self.settling = settling
         self.params = params
         self.minerals = [particle_mineral(p) for p in self.populations]
         # Set by `reset` at the start of each run: the particle column,
@@ -170,9 +161,7 @@ class SizeResolvedParticles:
 
     def reset(self, dz) -> None:
         """Start a run with no particles, in a box `dz` m deep or a column of layers `dz` m thick."""
-        p = self.params if self.params is not None else particles.default_params()
-        if not self.settling:
-            p = replace(p, cw=0.0)
+        p = self.params if self.params is not None else particles.Params()
         self.column = particles.ParticleColumn(self.minerals, np.atleast_1d(dz), self.r_min, self.r_max,
                                                self.n_bins, params=p)
         self.state = self.column.new_state()
@@ -199,18 +188,15 @@ class SizeResolvedParticles:
         """Add solid: `moles_per_kg` mol per kg seawater to population index
         `population` (see `population()`) in `layer`, spread over the bins as `sizes`."""
         moles = moles_per_kg * MOL_M3_PER_MOL_KG
-        if sizes.number is not None:
-            self.column.add_particles(self.state, population, layer, moles, number=sizes.number)
-        else:
-            self.column.add_particles(self.state, population, layer, moles,
-                                      median_radius=sizes.median_radius, gsd=sizes.gsd)
+        self.column.add_particles(self.state, population, layer, moles,
+                                  median_radius=sizes.median_radius, gsd=sizes.gsd)
         self.totals["dosed"][population] += moles * 1e3
 
     def step_layers(self, state: CarbonateState, temp, sal, dt: float) -> particles.ParticleStepResult:
         """Advance the particles of every layer `dt` s under `state`'s chemistry (fields
         one value per layer) and return what the particles model reports. Unlike
         `step`, leaves `totals` alone: the column model keeps its own."""
-        omega = {p.label: saturation(state, p.mineral, p.scale) / p.solubility_factor for p in self.populations}
+        omega = {p.label: saturation(state, p.mineral) / p.solubility_factor for p in self.populations}
         return self.column.step(self.state, particles.ParticleChemistry(omega, state.ph, temp, salt=sal), dt)
 
     def step(self, state: CarbonateState, temp: float, sal: float, dt: float) -> dict[str, float]:
