@@ -13,7 +13,7 @@ description: One brucite slurry dose in a 10 m well-mixed box.
 
 code:
   location: https://github.com/CWorthy-ocean/carbonate-process-model.git
-  commit: 638008d16a0831249393818c292bc5a2ecad8d7f
+  commit: b78dcab2e2a4fe2a285b7fdb15e7e31a839ac80b
 
 engine:
   name: kei_co2_python
