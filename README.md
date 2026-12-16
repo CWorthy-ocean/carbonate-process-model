@@ -152,3 +152,9 @@ namelists, with its own built-in brucite chemistry).
 - The particles model has a Fortran counterpart in ucla-roms. The two have diverged on purpose;
   `docs/particles_fortran_divergences.md` lists every change, as the to-do list for porting them to
   the Fortran before coupling with MARBL in ROMS (`docs/marbl_coupling.md`).
+
+## License
+
+Apache-2.0: see [LICENSE](LICENSE). The exception is the published data in
+`examples/ringham2024/data/`, which comes from Ringham et al. (2024) and its supplement under
+CC BY 4.0; that folder's README lists which files they are.
