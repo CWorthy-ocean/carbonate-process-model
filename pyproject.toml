@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77"]  # 77: the SPDX `license` string and `license-files`
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "carbonate-process-model"
 version = "0.1.0"
 description = "Seawater carbonate chemistry, a box model, and single-size and size-resolved mineral particles that precipitate, dissolve and sink"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
