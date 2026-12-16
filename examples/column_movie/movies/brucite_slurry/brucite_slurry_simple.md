@@ -2,19 +2,19 @@
 
 **This is an example of what the model can show, not a validated prediction or a test of it.**
 
-Movie: [`brucite_column.mp4`](brucite_column.mp4), or as a looping GIF,
-[`brucite_column.gif`](brucite_column.gif). Made by `examples/column_movie/brucite_column_movie.py`,
+Movie: [`brucite_slurry_simple.mp4`](brucite_slurry_simple.mp4), or as a looping GIF,
+[`brucite_slurry_simple.gif`](brucite_slurry_simple.gif). Made by `examples/column_movie/brucite_slurry_movie.py`,
 which writes this file in the same run from the values it used.
 
 ## What the movie shows
 
-- **Left:** pH (solid black) and the saturation states Ω of brucite and calcite (dashed, log
+- **Left:** pH (solid black) and the saturation state Ω of brucite (dashed, log
   scale on the top axis; dotted line Ω = 1) against depth.
 - **Centre:** the water column, coloured by the change in alkalinity since the start. Each dot
   is the particles of one size (x-axis, radius) in one layer; its area grows with the log of
-  their mineral content, from 0.022 to 222 mmol/m³ (smaller amounts are not drawn). Orange is brucite, purple calcite. The dashed line is the base of
+  their mineral content, from 0.022 to 222 mmol/m³ (smaller amounts are not drawn). The dots are brucite. The dashed line is the base of
   the mixed layer.
-- **Right:** particulate mineral per layer, one line per mineral (log scale; amounts below 0.01 mmol/m³ are
+- **Right:** particulate brucite per layer (log scale; amounts below 0.01 mmol/m³ are
   off the plot).
 - **Wide, faint lines** (left and right): the profiles at the start of the run, just after the
   first dose went into the top layer.
@@ -44,25 +44,25 @@ deviation 1.8). The run lasts 3 days, exchanging CO₂ with the air at the surfa
 - **The mineral data** (`data/rate_parameters.csv`, read by `kinetics`) gives **every mineral value**:
   molar mass, density, the rate law's form and constants, the nucleation law; stoichiometry comes
   from `chemistry.base.REAGENTS`. `coupling.particle_mineral` hands them to the particles model.
-- **This script** is the host: column geometry, vertical mixing, the doses, air-sea exchange into
-  the top layer, the coupling loop, and the placeholders marked below.
+- **`column`**, the column model, runs them together: layers, doses, vertical mixing, and air-sea
+  exchange into the top layer. This script only describes the experiment, with the placeholders
+  marked below.
 
-Each 600 s step: the particles model advances the particles with that step's Ω held fixed
-(substepping internally for stability) and returns the solute changes, which are added to each
-layer; CO₂ is exchanged at the surface; everything, particles included, is mixed vertically; the
-chemistry is solved again.
+Each 600 s step (`column`'s module docstring has the details): doses are added; the
+chemistry is solved; the particles advance with Ω held fixed, in shorter sub-steps while a mineral
+changes its own Ω fast, and what they release or take up is added to each layer; CO₂ is exchanged
+at the surface; everything, particles included, is mixed vertically.
 
 ## Results
 
 | | |
 |---|---|
 | Brucite dosed | 5,000 mmol/m² (ALK potential 10,000 mmol/m²) |
-| ALK added to the column by day 3 | 9,971 mmol/m², of which 8,802 in the mixed layer |
-| Brucite left as particles | 0.0388 mmol/m² |
-| Calcite formed | 14.2 mmol/m² (first nucleated: day 1.91) |
-| Surface pH, peak | 8.627 |
-| Surface calcite Ω, peak | 11.39 |
-| CO₂ taken up from the air | 89.6 mmol/m² (0.009 mol C per mol ALK added; far from equilibrium after 3 days) |
+| ALK added to the column by day 3 | 9,999 mmol/m², of which 8,839 in the mixed layer |
+| Brucite left as particles | 0.0393 mmol/m² |
+| Surface pH, peak | 8.628 |
+| Surface Ω of aragonite / calcite, peak | 7.3 / 11.4 |
+| CO₂ taken up from the air | 72.7 mmol/m² (0.007 mol C per mol ALK added; far from equilibrium after 3 days) |
 
 ## Parameterizations
 
@@ -78,10 +78,10 @@ saturation states only, not the pH solve.
 Ω_brucite = Mg_T [OH⁻]_T² / K*sp, with K*sp(T, S) fitted to PHREEQC's pitzer.dat
 database (`scripts/calibrate_brucite_ksp.py`); no measured seawater value exists.
 
-**Air-sea CO₂ exchange** (`gas_transfer.piston_velocity`, applied by this script to
-the top layer): F = k_w (CO₂*_sat − CO₂*), k_w = 0.31 u₁₀² (Sc/660)^−½ (Wanninkhof 1992), with the
+**Air-sea CO₂ exchange** (`gas_transfer.piston_velocity`, applied by `column` to
+the top layer): F = k_w (CO₂*_sat − CO₂*), k_w = 0.251 U10^2 (Sc/660)^-1/2 in cm/h (Wanninkhof (2014), as MARBL), with the
 Schmidt number Sc for seawater from Wanninkhof (1992) scaled by (0.9 + S/350). u₁₀ = 7 m/s,
-atmosphere 420 ppm, so k_w = 13.3 cm/h.
+atmosphere 420 ppm, so k_w = 10.8 cm/h.
 
 **Dissolution and growth** (the rate law's form and constants from `kinetics` and the mineral data,
 applied to each particle size by `particles`). Per unit mineral surface, in mol/m²/s:
@@ -94,11 +94,6 @@ A particle's radius then changes as dr/dt = −R × V_m (molar volume). The cons
 the surface area measured in the source experiments (for powders, usually by gas adsorption, which
 exceeds a smooth sphere's area). `roughness` stands for that ratio when the rate is applied to the
 particles model's spherical particles. **No source in the mineral data gives it a value** (see Flags).
-
-**Nucleation** (the induction-time law, `kinetics.InductionTimeAccumulator`, run in each layer by
-`particles`): while a layer holds none of the mineral, a progress p grows at 1/τ(Ω), with
-τ(Ω) = τ_ref exp[B (1/ln²Ω − 1/ln²Ω_c)] (no progress at Ω ≤ 1). When p reaches 1, n_seed spheres of
-radius r_seed are added and p restarts. Checked at the start of each step.
 
 **Sinking** (`particles`): Stokes, w = (2/9)(ρ_p − ρ_sw) g r²/μ_sw, with each layer's seawater viscosity
 μ_sw(T, S) (Sharqawy, Lienhard & Zubair 2010) and density ρ_sw(T, S) (UNESCO 1981; Millero & Poisson
@@ -114,13 +109,13 @@ stickiness α; T and μ are each layer's. Particles aggregate only with their ow
 holds a number N and a mass M, with a power law n(r) ∝ r^−β fitted to them; dissolution and growth
 shift that distribution exactly over each substep.
 
-**Vertical mixing** (this script): explicit diffusion of ALK, DIC, Mg, Ca and the particles with Kz
+**Vertical mixing** (`column.mix`): implicit diffusion of ALK, DIC, Mg, Ca and the particles with Kz
 0.005 m²/s above 20 m and 1e-05 m²/s below; no flux through the top or bottom.
 
 ## Values and sources
 
 *Where it lives*: **mineral data** is `src/carbonate_process_model/data/rate_parameters.csv`;
-**this script** is `examples/column_movie/brucite_column_movie.py`; **particles default** is
+**this script** is `examples/column_movie/brucite_slurry_movie.py`; **particles default** is
 `particles.Params`.
 
 | Quantity | Value | Where it lives | Source |
@@ -132,11 +127,7 @@ shift that distribution exactly over each substep.
 | Brucite roughness | 1000 | this script | **placeholder**; blank in the mineral data |
 | Brucite growth | not used (Ω ≤ 0.01 throughout) | — | blank in the mineral data |
 | Brucite nucleation | none (dosed only) | mineral data | blank there |
-| Calcite molar mass, density | 100.087 g/mol, 2.71 g/cm³ | mineral data | standard values; given there without a citation |
-| Calcite growth | k_p 2e-10 mol/m²/s, order 2, no T dependence, roughness 1 | this script | **placeholder**; blank in the mineral data |
-| Calcite dissolution | k_n 1e-09 mol/m²/s (unused: Ω > 1 throughout) | this script | **placeholder** |
-| Calcite nucleation | Ω_c 10, B 50, τ_ref 6 h, n_seed 1e+08 per kg, r_seed 0.6 µm | this script | **placeholder**; blank in the mineral data |
-| Stoichiometry | brucite → Mg + 2 ALK; calcite → Ca + DIC + 2 ALK | `chemistry.base.REAGENTS` | charge balance |
+| Stoichiometry | brucite → Mg + 2 ALK | `chemistry.base.REAGENTS` | charge balance |
 | Seawater viscosity, density | from each layer's T, S | `particles.seawater` | Sharqawy et al. (2010); UNESCO (1981) |
 | Turbulent dissipation ε | 1e-08 m²/s³ | particles default | not tied to the mixing |
 | Fragmentation b₀, ξ, r* | 0.001, 1, 10 µm | particles default | not constrained by data |
@@ -146,7 +137,7 @@ shift that distribution exactly over each substep.
 | Water | 15 °C, S 35, ALK 2300, DIC 2050 mmol/m³ | this script | chosen (typical surface seawater) |
 | Doses | as above; median radius 3 µm, GSD 1.8 | this script | chosen |
 | Wind, atmospheric CO₂ | 7 m/s, 420 ppm | this script | chosen |
-| Time step | 600 s (the particles model substeps for stability) | this script | chosen |
+| Time step | 600 s, shorter while minerals form fast | this script | chosen |
 
 ## Flags: what needs more work
 
@@ -154,9 +145,9 @@ shift that distribution exactly over each substep.
    (smooth spheres) brucite at pH 8.1 and 15 °C shrinks about 0.008 µm a day and a dose would
    last about a year; at 1000, about 8.3 µm a day. Whether to keep a roughness at all, or
    use an effective dissolution rate measured on slurries in seawater, is open.
-2. **All calcite kinetics are placeholders** (growth, dissolution, nucleation), chosen so that
-   calcite forms only where the doses push Ω well above its ambient value. The mineral data has no
-   calcite rate data.
+2. **CaCO₃ is left out.** The water is oversaturated with aragonite and calcite throughout, but Ω stays far below the
+   aragonite onset tuned to Ringham et al. (2024), 29, and in seawater Mg hinders new calcite crystals. CaCO₃ growing on
+   surfaces already present, such as shells or the slurry itself, is not in the model.
 3. **The slurry's size distribution is assumed.** It decides how much sinks below the mixed layer
    before dissolving.
 4. **Fragmentation and aggregation parameters are the particles model's defaults**, with no data

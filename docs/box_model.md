@@ -28,8 +28,9 @@ and DIC_bg/ALK_bg the dilution end-member (by default the initial state).
 
     F = k_w ΔCO2*,     ΔCO2* = CO2*_sat − CO2*,     CO2*_sat = CO2* · (xCO2_atm P_atm / pCO2)
 
-k_w is a published wind-speed relation (`gas_transfer.py`: Wanninkhof 1992 by default, 2014,
-Ho et al. 2011, Liss & Merlivat 1986), or a fixed `transfer_velocity` for tanks and aquaria.
+k_w is a published wind-speed relation, chosen by name with `piston_model` from
+`gas_transfer.GAS_TRANSFER_MODELS` (Wanninkhof 2014 by default, as MARBL; Wanninkhof 1992, Ho et al.
+2011, Liss & Merlivat 1986) and recorded in the `gas_transfer` output column, or a fixed `transfer_velocity` for tanks and aquaria.
 pCO2 is the dry-air mole fraction at 1 atm in equilibrium with the water (`chemistry.base.dry_pco2`), the
 same quantity as `atm_co2` in every engine.
 

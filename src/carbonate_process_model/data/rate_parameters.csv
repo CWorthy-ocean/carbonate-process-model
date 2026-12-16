@@ -1,4 +1,4 @@
 mineral,molar_mass,density,roughness,k_p25,e_p,n_p,k_a25,e_a,acid_order,k_n25,e_n,omega_c,steepness,tau_ref,n_seed,r_seed,loss,source
 Brucite,58.3197,2.39,,,,2.0,1.862e-05,59000,0.5,5.754e-09,42000,,,,,,,"dissolution: Palandri & Kharaka 2004 (USGS OFR 2004-1068), Pokrovsky & Schott 2004 (GCA); density 2.39 g/cm3; precipitation order 2 assumed (spiral growth); k_p25, e_p, roughness and nucleation unknown"
-Aragonite,100.0869,2.93,,,,,,,,,,,,,,,,"molar mass and density only; growth, dissolution and roughness to be fitted"
+Aragonite,100.0869,2.93,1.0,4.93e-9,0.0,2.0,,,,,,29.0,1000.0,3600.0,1e10,1e-7,0.0,"TUNED, not measured: onset and growth tuned to the NaOH experiments of Ringham et al. 2024 (Biogeosciences 21, 3551; 18-20 degC, S 28-31); see kinetics.py, Aragonite, for what was fitted and how to retune. Dissolution unknown. Molar mass and density are standard values"
 Calcite,100.0869,2.71,,,,,,,,,,,,,,,,"molar mass and density only; growth, dissolution, nucleation and roughness to be fitted"

@@ -52,6 +52,26 @@ class History:
         return cls(f["t"], f["z"], f["dz"], f["r_edges"], tuple(str(m) for m in f["minerals"]),
                    f["molar_mass"], f["N"], f["M"], profiles, doses, series)
 
+    @classmethod
+    def from_dataset(cls, ds):
+        """The frames of a `CarbonateColumnModel` run with particles (its output Dataset)."""
+        mw = ds.molar_mass.values
+        dz = ds.layer_thickness.values
+        profiles = {n: ds[n].values for n in ds if ds[n].dims == ("time", "depth")}
+        series = {"co2_uptake": ds.uptake.values, "mixed_layer_depth": ds.mixed_layer_depth.values}
+        doses = []
+        if "dose_time" in ds:  # drawn per m^2 of column: as if each were all in the top layer
+            names = {m: p for m, p in zip(ds.mineral.values, ds.population.values)}
+            for t, reagent, amount, solid in zip(*(ds[f"dose_{k}"].values for k in ("time", "reagent", "amount", "solid"))):
+                mineral = {"Mg(OH)2": "Brucite", "CaCO3": "Calcite"}.get(str(reagent), str(reagent))
+                doses.append((float(t) * 86400.0, str(names.get(mineral, reagent)) if solid else str(reagent), 0,
+                              float(amount) / 1e3 / dz[0]))
+        return cls(
+            t=ds.time.values * 86400.0, z=ds.depth.values, dz=dz,
+            r_edges=np.append(ds.radius_lower.values, ds.radius_upper.values[-1]),
+            minerals=tuple(str(p) for p in ds.population.values), molar_mass=mw, N=ds.particle_number.values,
+            M=ds.particle_amount.values * mw[:, None, None] / 1e3, profiles=profiles, doses=doses, series=series)
+
     # ---------------------------------------------------------- derived
 
     def particulate_moles(self):

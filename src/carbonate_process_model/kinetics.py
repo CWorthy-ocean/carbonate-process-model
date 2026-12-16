@@ -10,6 +10,31 @@ REACTION).
 Kinetics: `RateLaw` grows or dissolves solid already present (parameters from
 `data/rate_parameters.csv`, via `rate_law`); a `NucleationLaw` forms new
 solid; `MineralKinetics` pairs them; `integrate` steps them in time.
+
+Aragonite's onset and growth in `data/rate_parameters.csv` are TUNED, not
+measured. They were chosen so that this model reproduces the NaOH experiments
+of Ringham et al. (2024, Biogeosciences 21, 3551; 18-20 degC, S 28-31; see
+examples/ringham2024/), and they are the default everywhere:
+
+  omega_c = 29     tuned: onset takes tau_ref at this omega. Together with
+                   `steepness` it keeps the pH 9.3-9.7 aquaria clear and
+                   precipitates the pH 10.0-10.3 ones. Their pH 9.9 aquarium
+                   is not reproduced: the model forms far too much.
+  steepness = 1000 chosen: any value above about 200 acts as a switch
+  tau_ref = 1 h    convention: trades off against omega_c
+  k_p25 = 4.93e-9  tuned, given the next three
+  n_p = 2          assumed: orders 1 to 3 fit equally well
+  n_seed, r_seed   assumed: 1e10 per kg of 0.1 um; trade off against k_p25
+  roughness = 1    assumed: multiplies k_p25
+  e_p = 0          no temperature dependence: the data span only 18-20 degC
+  loss = 0         the fit used 4.62 per day in the 15 cm aquaria, a property
+                   of those tanks, so it is not a default
+
+Other data, or other water, may need other values. To try some without
+changing the defaults, pass them: `mineral_kinetics("Aragonite", omega_c=25.0)`
+for `minerals=`; or for `particles=`, `ParticlePopulation("Aragonite",
+nucleation=replace(induction_nucleation("Aragonite"), omega_c=25.0))`. To change the defaults,
+edit the csv and this list. examples/ringham2024/ringham2024_refit.py does the fitting.
 """
 
 from __future__ import annotations

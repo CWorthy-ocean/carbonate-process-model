@@ -16,14 +16,14 @@ right, then the alkalinity panel below.
   5. below: the change in the column's ALK since the start (mol/m^2), with each
      dose as a bar (mol of mineral per m^2). Both mark the current time.
 The profiles read from History.profiles: "alk", "ph", "omega_<mineral>" and
-"kz" (for the mixed-layer line); series "co2_uptake". Each is optional.
+"kz" (for the mixed-layer line, without the series "mixed_layer_depth"); series "co2_uptake". Each is optional.
 """
 
 import numpy as np
 
 
 # Okabe-Ito colours: distinguishable with the common colour-vision deficiencies.
-MINERAL_COLORS = {"brucite": "#E69F00", "calcite": "#CC79A7", "aragonite": "#F0E442"}  # orange, purple, yellow
+MINERAL_COLORS = {"brucite": "#E8403A", "calcite": "#CC79A7", "aragonite": "#F0E442"}  # red, purple, yellow
 _OTHER_COLORS = ["#009E73", "#56B4E9", "#D55E00", "#0072B2"]
 UPTAKE_COLOR = "#0072B2"  # blue: the CO2 uptake line
 PH_COLOR = "#000000"  # black
@@ -56,8 +56,12 @@ def _water_cmap():
 
 
 def mixed_layer_depth(h, frame):
-    """Depth of the first layer base where Kz falls below half its surface value,
-    from h.profiles["kz"] (per layer); None without it."""
+    """h.series["mixed_layer_depth"] if given (None where it spans the whole
+    column); else the depth of the first layer base where Kz falls below half its
+    surface value, from h.profiles["kz"] (per layer); None without either."""
+    if "mixed_layer_depth" in h.series:
+        mld = float(h.series["mixed_layer_depth"][frame])
+        return mld if mld < float(np.sum(h.dz)) else None
     kz = h.profiles.get("kz")
     if kz is None:
         return None
@@ -132,7 +136,7 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
         ax_om.axvline(1.0, color="0.4", lw=0.8, ls=":")
         ax_om.set_xscale("log")
         all_om = np.concatenate([o.ravel() for o in omegas.values()])
-        om_lo, om_hi = max(float(all_om.min()), 1e-6) / 2, float(all_om.max()) * 2
+        om_lo, om_hi = max(float(all_om.min()), 1e-6) / 2, max(float(all_om.max()), 1.0) * 2  # so that 1 shows
         ax_om.set_xlim(om_lo, om_hi)
         if om_hi / om_lo < 100.0:  # too few decades to label alone: 1, 2, 5, 10, ...
             ax_om.xaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
@@ -146,11 +150,13 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
     mesh = ax_col.pcolormesh([r_edges[0], r_edges[-1]], z_iface, dalk[frame][:, None], cmap=_water_cmap(),
                              vmin=0.0, vmax=vmax, shading="flat")
     c_max = max(float(mol_bin.max()), 1e-30)  # the run's largest cell, any mineral
-    for i, name in enumerate(h.minerals):
-        c = mol_bin[frame, i]  # (n_layers, n_bins)
-        k, b = np.nonzero(c > c_max * 10.0 ** -DOT_DECADES)
-        ax_col.scatter(r_mid[b], h.z[k], s=_dot_areas(c[k, b], c_max), color=_color(name, i), alpha=0.85,
-                       edgecolors="white", linewidths=0.4, zorder=3)
+    c = mol_bin[frame]  # (n_min, n_layers, n_bins)
+    i, k, b = np.nonzero(c > c_max * 10.0 ** -DOT_DECADES)
+    top = np.argsort(-c[i, k, b], kind="stable")  # the largest first, so that no mineral's dots hide a smaller one's
+    i, k, b = i[top], k[top], b[top]
+    if i.size:
+        ax_col.scatter(r_mid[b], h.z[k], s=_dot_areas(c[i, k, b], c_max), alpha=0.85, edgecolors="white",
+                       linewidths=0.4, zorder=3, color=np.array([_color(name, m) for m, name in enumerate(h.minerals)])[i])
     if mld is not None:
         ax_col.axhline(mld, color="white", lw=1.2, ls="--", zorder=4)
         ax_col.text(r_edges[-1] / 1.15, mld, f"mixed layer {mld:.0f} m", color="white", fontsize=8,
@@ -167,10 +173,10 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
     # Floor: PART_FLOOR, or the smallest dot if that is less, so that amounts far
     # too small to have a dot do not look like real ones here.
     floor = min(PART_FLOOR, c_max * 10.0 ** -DOT_DECADES)
+    ax_part.set_xscale("log")
     for i, name in enumerate(h.minerals):
         ax_part.plot(mol[0, i], h.z, color=_color(name, i), **SHADOW)
         ax_part.plot(mol[frame, i], h.z, color=_color(name, i), lw=2, label=name)
-    ax_part.set_xscale("log")
     ax_part.set_xlim(floor, max(float(mol.max()), 10 * floor) * 2)
     ax_part.set_xlabel("particulate mineral (mmol/m³)")
     ax_part.tick_params(labelleft=False)
@@ -244,7 +250,7 @@ def _find_ffmpeg():
     matplotlib.rcParams["animation.ffmpeg_path"] = imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def render_column_movie(h, path, *, fps=10, dpi=100, title=None):
+def render_column_movie(h, path, *, fps=5, dpi=100, title=None):
     """Write every frame of `h` as a movie: a looping .gif, or an H.264 .mp4, by the suffix of `path`."""
     import matplotlib
     matplotlib.use("Agg")

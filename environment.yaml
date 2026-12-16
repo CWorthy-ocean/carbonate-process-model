@@ -1,3 +1,5 @@
+# Make this with `bash scripts/create_env.sh`, which picks the right build for the computer (on an Apple-silicon
+# Mac, Pytzer's JAX needs an osx-arm64 Python) and checks it. On Windows: conda env create -f environment.yaml
 name: cpm
 channels:
   - conda-forge
@@ -10,6 +12,8 @@ dependencies:
   - fortran-compiler
   - charset-normalizer
   - pip:
+      # Only ready-made netCDF4: on an Apple-silicon Mac, pip built 1.7.5 itself, without HDF5, and it didn't import.
+      - --only-binary=netCDF4
       - -e ".[test,viz,notebooks,pytzer]"
 variables:
   PYTHONNOUSERSITE: "1"

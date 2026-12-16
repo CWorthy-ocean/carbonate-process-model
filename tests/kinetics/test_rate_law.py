@@ -93,4 +93,17 @@ def test_mineral_kinetics_builds_rate_law_nucleation_and_loss():
 def test_mineral_kinetics_refuses_blank_nucleation_values():
     partial = {k: v for k, v in _ARAGONITE_KINETICS.items() if k not in ("omega_c", "loss")}
     with pytest.raises(ValueError, match="omega_c, loss unknown"):
-        mineral_kinetics("Aragonite", **partial)
+        mineral_kinetics("Calcite", **partial)
+
+
+def test_aragonite_defaults_are_the_ringham_tuned_values_and_can_be_overridden():
+    """The waiting-time onset and growth tuned in examples/ringham2024 (its `ARAGONITE`)."""
+    mk = mineral_kinetics("Aragonite")
+    nuc = mk.nucleation
+    assert (nuc.omega_c, nuc.steepness, nuc.tau_ref, nuc.n_seed, nuc.r_seed) == (29.0, 1000.0, 3600.0, 1e10, 1e-7)
+    assert (mk.rate_law.k_p25, mk.rate_law.n_p, mk.rate_law.roughness, mk.loss) == (4.93e-9, 2.0, 1.0, 0.0)
+    assert "TUNED" in mk.rate_law.source and "Ringham" in mk.rate_law.source
+    retuned = mineral_kinetics("Aragonite", omega_c=25.0)
+    assert retuned.nucleation.omega_c == 25.0 and retuned.rate_law.k_p25 == mk.rate_law.k_p25
+    with pytest.raises(ValueError, match="k_a25"):  # its dissolution is still unknown
+        mk.rate_law.rate(omega=0.5, a_h=1e-8, n=1e10, m=1e-6, temp_k=_T25)

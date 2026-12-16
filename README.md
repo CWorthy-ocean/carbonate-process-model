@@ -1,12 +1,14 @@
 # carbonate-process-model
 
-Seawater carbonate chemistry, a box model, and mineral particles that precipitate, dissolve and
+Seawater carbonate chemistry, a box model, a water-column model, and mineral particles that precipitate, dissolve and
 sink: `carbonate_process_model` (import as `cpm`).
 
 - **Chemistry.** Six interchangeable carbonate-chemistry engines, from MARBL-style constants to full
   Pitzer speciation: pH, CO₂*, pCO₂ and saturation states from DIC, ALK, temperature and salinity.
 - **The box model.** A well-mixed box of seawater stepped through time: doses of reagents, air-sea
   CO₂ exchange, dilution toward background water, hourly forcing.
+- **The water-column model.** The box with depth: layers mixed vertically, with particles sinking through them,
+  starting from uniform water, profiles, or a column of ROMS-MARBL output.
 - **Mineral particles**, two ways: a single-size population per mineral (`MineralKinetics`), or the
   **particles model**, a size spectrum per mineral in a water column that nucleates, grows,
   dissolves, fragments, aggregates and sinks.
@@ -19,15 +21,18 @@ CaCO₃ precipitation), but nothing in it is specific to OAE.
 ```
 src/carbonate_process_model/
   box.py          the box and its time step: CarbonateBoxModel, Dose            ← start here
+  column.py       the water column and its time step: CarbonateColumnModel
+  water_column.py starting water and mixing for the column, from ROMS-MARBL output and other files
+  blueprint.py    runs the column model from one YAML file
   chemistry/      the carbonate-chemistry engines (Solver, CarbonateState, six backends)
   kinetics.py     MineralKinetics (single-size particles, `minerals=`) and the mineral data
                   (data/rate_parameters.csv) that both particle options use
   particles/      the particles model (size-resolved, host-agnostic; column.py is its interface)
   coupling.py     the coupler: drives the particles model from the box (`particles=`)
-  viz/            movies of a particles run (Recorder, the water-column view)
+  viz/            movies of a particles run (History, the water-column view)
   gas_transfer.py, forcing.py, comparison.py    air-sea transfer velocity, hourly forcing, engine comparison
-tests/            chemistry/, box/, kinetics/, particles/, coupling/
-examples/         tour/ (start here), slurry/, column_movie/, ringham2024/, summary_figures/,
+tests/            chemistry/, box/, column/, kinetics/, particles/, coupling/
+examples/         tour/ (start here), slurry/, column_movie/, water_column/, blueprint/, ringham2024/, summary_figures/,
                   particles_namelist/   (see examples/README.md)
 docs/             box_model.md and particles_model.md (the reference for each), engine validation and
                   deviations, the MARBL coupling design, the particles model's Fortran-port notes
@@ -65,16 +70,22 @@ later (`docs/marbl_coupling.md`). Three files make the connection:
 
 Both particle options take molar masses, densities, rate constants and nucleation parameters from
 `src/carbonate_process_model/data/rate_parameters.csv`; values left blank there (brucite's surface
-roughness and growth terms; calcite's and aragonite's kinetics) must be passed in.
+roughness and growth terms; calcite's kinetics; aragonite's dissolution) must be passed in. Aragonite's onset
+(Ω = 29) and growth rate are **tuned to the Ringham et al. (2024) experiments**, not measured: `kinetics.py`
+lists what was tuned and how to use other values.
 
 ## Install
 
 ```bash
-conda env create -f environment.yaml       # env `cpm`: the package (editable) with tests, viz, notebooks, Pytzer
+bash scripts/create_env.sh                 # env `cpm`: the package (editable) with tests, viz, notebooks, Pytzer
 conda activate cpm
 make -C src/carbonate_process_model/chemistry f2py   # optional: the compiled Fortran engine
 python scripts/install_marchemspec.py      # optional, Linux only: the MarChemSpec engine
 ```
+
+`create_env.sh` runs `conda env create -f environment.yaml` with the packages that suit the computer, and checks
+that Pytzer works. On an Apple-silicon Mac an Intel conda would otherwise install an Intel Python, under which
+Pytzer's JAX can't run. On Windows, run the `conda env create` command itself.
 
 Or `pip install -e ".[test,viz]"` into an environment of your own (Python ≥ 3.10).
 
@@ -93,6 +104,10 @@ df = model.run(**run)                       # one row per step: pH, pCO2, omegas
 eff = additional_uptake(model, **run)       # against the no-dose run: extra CO2 per ALK added
 ```
 
+**Air-sea gas transfer** is set by `piston_model` in `run`, and recorded in the output's `gas_transfer` column:
+`"wanninkhof2014"` (default, as MARBL), `"wanninkhof1992"`, `"ho2011"` or `"liss_merlivat1986"`. All are defined
+in `gas_transfer.GAS_TRANSFER_MODELS`. A model with a fixed `transfer_velocity` records `"fixed"`.
+
 **The box, with a brucite slurry as size-resolved particles:**
 
 ```python
@@ -108,7 +123,8 @@ df[["alk", "particles_brucite_mol", "particles_brucite_export"]]   # mmol/m^3, m
 
 Brucite's roughness (reactive over geometric surface area) is blank in the mineral data and set
 here to an illustrative 1000; it decides how fast a slurry dissolves (at 1, brucite at pH 8.1
-shrinks only about 0.008 µm a day).
+shrinks only about 0.008 µm a day). For a slurry, `additional_uptake` gives `efficiency` against the ALK of the whole
+dose and `efficiency_released` against the ALK dissolved so far.
 
 **The particles model on its own**, with chemistry you supply (any host does this):
 
@@ -131,16 +147,41 @@ engines), `docs/particles_model.md` (the particles model in full).
 pytest                      # tests of optional engines that aren't installed skip
 ```
 
-Grouped by part: `tests/chemistry`, `tests/box`, `tests/kinetics`, `tests/particles` and
+Grouped by part: `tests/chemistry`, `tests/box`, `tests/column`, `tests/kinetics`, `tests/particles` and
 `tests/coupling` (including mass and element conservation across the coupling, agreement with
 `MineralKinetics` for single-size particles, and the boundary test). Three Pytzer-parametrized tests
 need a working JAX install.
 
+## A water column
+
+```python
+from carbonate_process_model.box import Dose
+from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
+from carbonate_process_model.column import CarbonateColumnModel
+from carbonate_process_model.water_column import load_roms_column
+
+water = load_roms_column("examples/water_column/synthetic_roms_marbl.nc", xi=1, eta=1, max_depth=80.0)
+model = CarbonateColumnModel(KeiCO2PythonSolver(), water_column=water)
+ds = model.run(days=1, wind=7.0, doses=[Dose(0, "NaOH", 1e-4, depth_range=(0, 10))])  # an xarray Dataset
+ds.to_netcdf("run.nc")
+```
+
+Without a file, give the layers, the mixing and the water: `CarbonateColumnModel(solver, dz=4.0, n_layers=30,
+mixed_layer_depth=20.0)` and `run(dic0=..., alk=..., temp=..., sal=..., ...)`. The step and its assumptions are in
+`column.py`'s docstring; what a ROMS file must hold is in `load_roms_column`'s.
+
+The same from one YAML file, with `examples/blueprint/brucite_slurry_column.yaml` as the annotated example:
+
+```bash
+python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml
+```
+
 ## Examples
 
 `examples/README.md` describes each folder: `tour/` (learning the model), `slurry/` (particle size
-against mixed-layer depth), `column_movie/` (a movie of slurry doses in a 120 m water column, with a
-document of every value and its source), `ringham2024/` (fitting precipitation to the Ringham et al.
+against mixed-layer depth), `column_movie/` (movies of slurry and NaOH doses in a water column, each with a
+document of its values), `water_column/` (a synthetic file in the layout of ROMS-MARBL output), `blueprint/` (a column run
+as one YAML file), `ringham2024/` (fitting precipitation to the Ringham et al.
 2024 NaOH experiments), `summary_figures/`, and `particles_namelist/` (the particles model run from
 namelists, with its own built-in brucite chemistry).
 
