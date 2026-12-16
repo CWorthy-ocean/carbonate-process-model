@@ -13,7 +13,7 @@ description: Two brucite slurry doses in the top 4 m of a ROMS-MARBL-style water
 
 code:
   location: https://github.com/CWorthy-ocean/carbonate-process-model.git
-  commit: 121b3f9310dd4d42d5e8a7a42cecde58ee7f6636
+  commit: 0ef7ef7e664bd653c2c2d026cae546e1c9510b53
 
 engine:
   name: kei_co2_python
