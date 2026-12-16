@@ -3,15 +3,18 @@
     fig = draw_column_frame(history, frame)          # one still
     fig.savefig("frame.png")
 
-Layout: three panels sharing the depth axis, left to right, then a strip below.
+Layout: the CO2 uptake strip on top, three panels sharing the depth axis, left to
+right, then the alkalinity panel below.
   1. pH per layer, with each mineral's saturation state omega (log scale);
   2. the water column, coloured by the change in ALK since the start, with
      every particle class drawn as a dot at its depth and radius (x-axis,
-     log scale), dot area proportional to the mineral it holds, colour by
-     mineral;
+     log scale), dot area growing with the log of the mineral it holds
+     (DOT_DECADES below the run's largest to the largest), colour by mineral;
   3. particulate mineral per layer (mmol/m^3), one line per mineral;
-  4. below: the dose record (mol/m^2 of column) and, if recorded, the
-     cumulative CO2 uptake, with the current time marked.
+     Panels 1 and 3 keep the first frame's profiles as wide, faint lines;
+  4. on top, if recorded: the cumulative CO2 uptake (mmol/m^2);
+  5. below: the change in the column's ALK since the start (mol/m^2), with each
+     dose as a bar (mol of mineral per m^2). Both mark the current time.
 The profiles read from History.profiles: "alk", "ph", "omega_<mineral>" and
 "kz" (for the mixed-layer line); series "co2_uptake". Each is optional.
 """
@@ -24,6 +27,9 @@ MINERAL_COLORS = {"brucite": "#E69F00", "calcite": "#CC79A7", "aragonite": "#F0E
 _OTHER_COLORS = ["#009E73", "#56B4E9", "#D55E00", "#0072B2"]
 UPTAKE_COLOR = "#0072B2"  # blue: the CO2 uptake line
 PH_COLOR = "#000000"  # black
+ALK_COLOR = "#1d8bb5"  # the middle of the water colour scale
+FIGSIZE = (11, 9.5)  # inches
+SHADOW = dict(alpha=0.3, lw=3.5, zorder=1)  # the initial profiles, behind the current ones
 
 
 def _color(name, i):
@@ -61,6 +67,7 @@ def mixed_layer_depth(h, frame):
 
 
 DOT_DECADES = 4  # dots show cells down to 10^-4 of the run's largest
+PART_FLOOR = 0.01  # mmol/m^3, the least the particulate panel shows
 DOT_MAX_AREA = 300.0  # pt^2, the largest cell over the run
 
 
@@ -76,7 +83,8 @@ def _dot_areas(c, c_max):
 def draw_column_frame(h, frame, *, fig=None, title=None):
     """Draw frame `frame` of History `h`; returns the figure."""
     import matplotlib.pyplot as plt
-    from matplotlib import gridspec
+    from matplotlib import gridspec, patheffects
+    from matplotlib.ticker import LogLocator, NullFormatter
 
     z_iface = np.concatenate([[0.0], np.cumsum(h.dz)])
     zmax = float(z_iface[-1])
@@ -91,17 +99,23 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
     mld = mixed_layer_depth(h, frame)
 
     if fig is None:
-        fig = plt.figure(figsize=(11, 7.5))
-    gs = gridspec.GridSpec(3, 3, figure=fig, width_ratios=[1.5, 2.6, 1.5], height_ratios=[1, 0.035, 0.11],
-                           left=0.07, right=0.92, top=0.84, bottom=0.06, wspace=0.12, hspace=0.42)
+        fig = plt.figure(figsize=FIGSIZE)
+    # Three bands, each placed on its own so their axis labels do not collide
+    uptake = h.series.get("co2_uptake")
+    if uptake is not None:
+        ax_up = fig.add_axes([0.08, 0.835, 0.84, 0.075])
+    gs = gridspec.GridSpec(2, 3, figure=fig, width_ratios=[1.5, 2.6, 1.5], height_ratios=[1, 0.035],
+                           left=0.08, right=0.92, top=0.725 if uptake is not None else 0.85, bottom=0.275,
+                           wspace=0.12, hspace=0.36)
+    ax_alk = fig.add_axes([0.08, 0.06, 0.84, 0.135])
     ax_ph = fig.add_subplot(gs[0, 0])
     ax_col = fig.add_subplot(gs[0, 1], sharey=ax_ph)
     ax_part = fig.add_subplot(gs[0, 2], sharey=ax_ph)
     ax_cb = fig.add_subplot(gs[1, 1])
-    ax_time = fig.add_subplot(gs[2, :])
 
     # 1. pH (bottom axis) and saturation states (top axis, log)
     if ph is not None:
+        ax_ph.plot(ph[0], h.z, color=PH_COLOR, **SHADOW)
         ax_ph.plot(ph[frame], h.z, color=PH_COLOR, lw=2, label="pH")
         lo, hi = float(ph.min()), float(ph.max())
         pad = 0.05 * max(hi - lo, 1e-3)
@@ -113,11 +127,17 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
     if omegas:
         ax_om = ax_ph.twiny()
         for i, (name, om) in enumerate(omegas.items()):
+            ax_om.plot(om[0], h.z, color=_color(name, i), **SHADOW)
             ax_om.plot(om[frame], h.z, color=_color(name, i), lw=1.6, ls="--", label=f"Ω {name}")
         ax_om.axvline(1.0, color="0.4", lw=0.8, ls=":")
         ax_om.set_xscale("log")
         all_om = np.concatenate([o.ravel() for o in omegas.values()])
-        ax_om.set_xlim(max(float(all_om.min()), 1e-6) / 2, float(all_om.max()) * 2)
+        om_lo, om_hi = max(float(all_om.min()), 1e-6) / 2, float(all_om.max()) * 2
+        ax_om.set_xlim(om_lo, om_hi)
+        if om_hi / om_lo < 100.0:  # too few decades to label alone: 1, 2, 5, 10, ...
+            ax_om.xaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
+            ax_om.xaxis.set_major_formatter("{x:g}")
+        ax_om.xaxis.set_minor_formatter(NullFormatter())  # minor labels collide
         ax_om.set_xlabel("saturation state Ω (dashed; dotted line Ω = 1)")
         ax_om.legend(loc="lower left", fontsize=8, frameon=True, framealpha=0.85)
 
@@ -134,25 +154,24 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
     if mld is not None:
         ax_col.axhline(mld, color="white", lw=1.2, ls="--", zorder=4)
         ax_col.text(r_edges[-1] / 1.15, mld, f"mixed layer {mld:.0f} m", color="white", fontsize=8,
-                    ha="right", va="bottom", zorder=4)
+                    ha="right", va="bottom", zorder=4,
+                    path_effects=[patheffects.withStroke(linewidth=2, foreground=WATER_COLORS[0])])
     ax_col.set_xscale("log")
     ax_col.set_xlim(r_edges[0], r_edges[-1])
-    ax_col.set_xlabel("particle radius (µm)\neach dot: the particles of that size in that layer; area ∝ "
-                      f"log(mmol/m³), {c_max * 10.0 ** -DOT_DECADES:.2g}–{c_max:.3g}",
-                      fontsize=9)
+    ax_col.set_xlabel("particle radius (µm)")
     ax_col.tick_params(labelleft=False)
     cb = fig.colorbar(mesh, cax=ax_cb, orientation="horizontal")
     cb.set_label("ΔALK since the start (mmol/m³)", fontsize=9)
 
     # 3. particulate mineral per layer, one line per mineral (log: trace minerals show)
-    # Floor: the smallest amount any mineral reaches over the run, so a trace
-    # mineral is visible beside the dominant one.
-    positive = mol[mol > 0]
-    floor = max(float(positive.min()) if positive.size else 1e-12, 1e-12 * float(mol.max())) / 2
+    # Floor: PART_FLOOR, or the smallest dot if that is less, so that amounts far
+    # too small to have a dot do not look like real ones here.
+    floor = min(PART_FLOOR, c_max * 10.0 ** -DOT_DECADES)
     for i, name in enumerate(h.minerals):
-        ax_part.plot(np.maximum(mol[frame, i], floor), h.z, color=_color(name, i), lw=2, label=name)
+        ax_part.plot(mol[0, i], h.z, color=_color(name, i), **SHADOW)
+        ax_part.plot(mol[frame, i], h.z, color=_color(name, i), lw=2, label=name)
     ax_part.set_xscale("log")
-    ax_part.set_xlim(floor, max(float(mol.max()), 1e-9) * 2)
+    ax_part.set_xlim(floor, max(float(mol.max()), 10 * floor) * 2)
     ax_part.set_xlabel("particulate mineral (mmol/m³)")
     ax_part.tick_params(labelleft=False)
     ax_part.grid(alpha=0.25)
@@ -161,53 +180,86 @@ def draw_column_frame(h, frame, *, fig=None, title=None):
         for ax in (ax_ph, ax_part):
             ax.axhline(mld, color="0.5", lw=0.8, ls="--")
 
-    # 4. dose record: zero except at each dose, a spike as tall as the dose
-    #    (mol/m^2 of column), with the current time marked
     days = h.t / 86400.0
-    span = float(days[-1] - days[0]) or 1.0
-    width = span / 150.0
-    for t0, name, layer, moles in h.doses:
-        column_moles = moles * float(h.dz[layer])  # mol/m^2
-        ax_time.bar(t0 / 86400.0, column_moles, width=width, align="edge", color=_color(name, 0))
-        ax_time.annotate(f"{column_moles:g} mol/m²", (t0 / 86400.0 + width, column_moles),
-                         xytext=(3, -2), textcoords="offset points", fontsize=8, va="top", color="0.2")
-    tallest = max([m * float(h.dz[l]) for _, _, l, m in h.doses] or [1.0])
-    ax_time.axvline(days[frame], color="black", lw=1.2)
-    ax_time.set_xlim(days[0], days[-1])
-    ax_time.set_ylim(0, tallest * 1.15)
-    ax_time.set_ylabel("dose\n(mol/m²)", fontsize=8)
-    ax_time.tick_params(axis="y", labelsize=7)
-    ax_time.set_xlabel("time (days)", fontsize=9)
-    ax_time.spines["top"].set_visible(False)
-    uptake = h.series.get("co2_uptake")
-    if uptake is not None:  # cumulative air-sea CO2 uptake, drawn up to the current time
-        ax_up = ax_time.twinx()
+
+    # 4. top strip: cumulative air-sea CO2 uptake, solid up to the current time
+    if uptake is not None:
         ax_up.plot(days, uptake, color="0.6", lw=1, ls=":")
         ax_up.plot(days[:frame + 1], uptake[:frame + 1], color=UPTAKE_COLOR, lw=1.8)
+        ax_up.axvline(days[frame], color="black", lw=1.2)
+        ax_up.set_xlim(days[0], days[-1])
         ax_up.set_ylim(min(0.0, float(uptake.min())), max(float(uptake.max()), 1e-9) * 1.15)
-        ax_up.set_ylabel("CO₂ uptake\n(mmol/m², line)", fontsize=8, color=UPTAKE_COLOR)
-        ax_up.tick_params(axis="y", labelsize=7, colors=UPTAKE_COLOR)
-        ax_up.spines["top"].set_visible(False)
-    else:
-        ax_time.spines["right"].set_visible(False)
+        ax_up.set_ylabel("CO₂ uptake\n(mmol/m²)", fontsize=8)
+        ax_up.set_xlabel("time (days)", fontsize=9)
+        ax_up.tick_params(labelsize=8)
+        ax_up.grid(alpha=0.25)
+        ax_up.spines[["top", "right"]].set_visible(False)
 
-    fig.suptitle(title or "Water column", x=0.07, ha="left", fontsize=13)
-    fig.text(0.92, 0.95, _fmt_time(h.t[frame]), ha="right", fontsize=12, family="monospace")
+    # 5. bottom panel: change in the column's ALK inventory, with each dose a bar
+    #    as tall as the mineral it added; both per m^2 of column
+    column_dalk = (dalk * h.dz).sum(axis=1) / 1e3  # mol/m^2
+    width = (float(days[-1] - days[0]) or 1.0) / 150.0
+    for t0, name, layer, moles in h.doses:
+        column_moles = moles * float(h.dz[layer])  # mol/m^2
+        ax_alk.bar(t0 / 86400.0, column_moles, width=width, align="edge", color=_color(name, 0))
+        ax_alk.annotate(f"{name} dose\n{column_moles:g} mol/m²", (t0 / 86400.0, 1.0),
+                        xycoords=("data", "axes fraction"), xytext=(4, 0), textcoords="offset points",
+                        fontsize=8, va="top", color="0.2")  # at the top, clear of the line
+    if alk is not None:
+        ax_alk.plot(days, column_dalk, color="0.6", lw=1, ls=":")
+        ax_alk.plot(days[:frame + 1], column_dalk[:frame + 1], color=ALK_COLOR, lw=1.8)
+    ax_alk.axvline(days[frame], color="black", lw=1.2)
+    ax_alk.set_xlim(days[0], days[-1])
+    tallest = max([m * float(h.dz[l]) for _, _, l, m in h.doses] + [float(column_dalk.max())])
+    lowest = min(0.0, float(column_dalk.min()))
+    tallest = tallest if tallest > 0 else 1.0
+    ax_alk.set_ylim(lowest - 0.03 * (tallest - lowest) * (lowest < 0),
+                    tallest + 0.45 * (tallest - lowest))  # room for the dose labels above the line
+    ax_alk.set_ylabel("ΔALK in column (line)\nand doses (bars), mol/m²", fontsize=8)
+    ax_alk.set_xlabel("time (days)", fontsize=9)
+    ax_alk.tick_params(labelsize=8)
+    ax_alk.grid(alpha=0.25)
+    ax_alk.spines[["top", "right"]].set_visible(False)
+
+    fig.suptitle(title or "Water column", x=0.08, y=0.975, ha="left", fontsize=13)
+    fig.text(0.92, 0.958, _fmt_time(h.t[frame]), ha="right", fontsize=12, family="monospace")
     doses = [d for d in h.doses if abs(d[0] - h.t[frame]) < 1.0]
     if doses:
-        fig.text(0.92, 0.925, "  ".join(f"+ {d[1]} dose" for d in doses), ha="right", fontsize=10,
+        fig.text(0.92, 0.935, "  ".join(f"+ {d[1]} dose" for d in doses), ha="right", fontsize=10,
                  color=_color(doses[0][1], 0))
     return fig
 
 
+def _find_ffmpeg():
+    """Point matplotlib at imageio-ffmpeg's ffmpeg when none is installed."""
+    import matplotlib
+    from matplotlib import animation
+
+    if animation.FFMpegWriter.isAvailable():
+        return
+    try:
+        import imageio_ffmpeg
+    except ImportError:
+        raise RuntimeError("writing .mp4 needs ffmpeg: pip install imageio-ffmpeg, or install ffmpeg") from None
+    matplotlib.rcParams["animation.ffmpeg_path"] = imageio_ffmpeg.get_ffmpeg_exe()
+
+
 def render_column_movie(h, path, *, fps=10, dpi=100, title=None):
-    """Write every frame of `h` as a movie (.gif, or .mp4 when ffmpeg is installed)."""
+    """Write every frame of `h` as a movie: a looping .gif, or an H.264 .mp4, by the suffix of `path`."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib import animation
 
-    fig = plt.figure(figsize=(11, 7.5))
+    path = str(path)
+    if path.endswith(".mp4"):
+        _find_ffmpeg()
+        # constant quality (text stays sharp); index first, so browsers can stream it
+        writer = animation.FFMpegWriter(fps=fps, codec="h264", extra_args=["-crf", "18", "-movflags", "+faststart"])
+    else:
+        writer = animation.PillowWriter(fps=fps)  # loops forever
+
+    fig = plt.figure(figsize=FIGSIZE)
 
     def update(f):
         fig.clf()
@@ -215,23 +267,6 @@ def render_column_movie(h, path, *, fps=10, dpi=100, title=None):
         return []
 
     anim = animation.FuncAnimation(fig, update, frames=len(h.t), blit=False)
-    path = str(path)
-    writer = (animation.FFMpegWriter(fps=fps, bitrate=2400) if path.endswith(".mp4")
-              else animation.PillowWriter(fps=fps))
     anim.save(path, writer=writer, dpi=dpi)
     plt.close(fig)
-    if path.endswith(".gif"):
-        _play_once(path)
     return path
-
-
-def _play_once(path):
-    """Rewrite a GIF without the loop flag, so it stops on the last frame."""
-    from PIL import Image, ImageSequence
-
-    with Image.open(path) as im:
-        frames = [f.copy() for f in ImageSequence.Iterator(im)]
-        duration = im.info.get("duration", 100)
-    for f in frames:  # Pillow writes a loop flag if any frame still carries one
-        f.info.pop("loop", None)
-    frames[0].save(path, save_all=True, append_images=frames[1:], duration=duration)
