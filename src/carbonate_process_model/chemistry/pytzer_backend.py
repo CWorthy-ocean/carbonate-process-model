@@ -62,7 +62,13 @@ class PytzerSolver(Solver):
     """Solver backend that delegates the carbonate system solve to Pytzer."""
 
     def __init__(self) -> None:
-        import jax
+        try:
+            import jax
+        except RuntimeError as err:  # jaxlib refuses to load: an Intel Python on an Apple-silicon Mac
+            raise ImportError(
+                "Pytzer needs JAX, and this JAX can't run on this computer. On an Apple-silicon Mac that "
+                "means Python is the Intel (x86_64) build: make the environment with "
+                "scripts/create_env.sh, which picks the right build.") from err
 
         jax.config.update("jax_enable_x64", True)
         import pytzer

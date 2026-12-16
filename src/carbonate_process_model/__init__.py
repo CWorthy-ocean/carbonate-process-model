@@ -1,8 +1,11 @@
-"""carbonate_process_model: seawater carbonate chemistry, a box model, and mineral
-particles that precipitate, dissolve and sink.
+"""carbonate_process_model: seawater carbonate chemistry, a box model, a water-column
+model, and mineral particles that precipitate, dissolve and sink.
 
 Where things are:
   box.py          the box and its time step (CarbonateBoxModel, Dose); start here
+  column.py       the water column: the box with depth (CarbonateColumnModel)
+  water_column.py its starting water and mixing from files (ROMS-MARBL output and others)
+  blueprint.py    the column model run from one YAML file
   chemistry/      the carbonate-chemistry engines (pH, CO2*, saturation states)
   kinetics.py     MineralKinetics: single-size precipitation and dissolution (`minerals=`),
                   and the mineral data (data/rate_parameters.csv) both particle options use

@@ -45,7 +45,9 @@ CM_PER_H = 0.01 / 3600.0  # 1 cm/h in m/s
 ENGINES = ("kei_co2_python", "pyco2sys", "pytzer", "phreeqc", "marchemspec", "marchemspec_lookup")
 SLOW_ENGINES = ("phreeqc", "marchemspec")
 
-# Threshold nucleation and growth (sections 7-8); dissolution off (omega stays above 1).
+# Threshold nucleation and growth, tuned here to the Ringham data (sections 7-8); dissolution off (omega stays
+# above 1). The package's default aragonite (data/rate_parameters.csv) is these values: if a refit changes them,
+# change them there too. Written out so that the cached runs stay reproducible whatever the package's default.
 ARAGONITE = dict(omega_c=29.0, steepness=1000.0, tau_ref=3600.0, n_seed=1e10, r_seed=1e-7, roughness=1.0,
                  k_p25=4.93e-9, n_p=2.0, e_p=0.0, k_a25=0.0, e_a=0.0, acid_order=0.5, k_n25=0.0, e_n=0.0)
 AQUARIUM_LOSS = 4.62  # per day, fitted to the aquaria with n_p = 2 (notebook section 8); the tank needs none

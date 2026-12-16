@@ -155,8 +155,9 @@ bracket to the previous hour's solution ± 0.25, matching the reference's
 own behavior — only the first hour uses the wide `[4, 10]` bracket),
 computes air-sea CO2 flux via `gas_transfer.piston_velocity`, updates DIC
 from that flux, then applies dilution mixing. `gas_transfer.py`
-implements all 7 `schmidt_model` cases and all 9 `piston_model` cases
-from the reference.
+implemented all 7 `schmidt_model` cases and all 9 `piston_model` cases
+from the reference when these were run; it now has 2 and 4, and its default is Wanninkhof (2014),
+`piston_model` 2. The cases name theirs.
 
 Dilution differs in two deliberate ways. First, the reference driver mixes DIC toward ALK
 (its end-member has DIC = ALK); `CarbonateBoxModel` mixes toward `dic_background`, by default

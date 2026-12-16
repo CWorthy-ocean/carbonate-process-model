@@ -1,0 +1,81 @@
+# A C-Star-style blueprint (v0 draft) for the water-column model. It reproduces the run in
+# ../column_movie/movies/brucite_slurry/brucite_slurry_realistic.mp4:
+#
+#     python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml
+#
+# It holds C-Star's common fields, a code block that pins the model, and one section per model
+# object, written with the model's own argument names and units. Paths are relative to this file.
+# What isn't set here (mineral rates, for one) is the pinned model's default.
+
+application: carbonate_process_model
+name: brucite-slurry-roms-column
+description: Two brucite slurry doses in the top 4 m of a ROMS-MARBL-style water column.
+
+code:
+  location: https://github.com/CWorthy-ocean/carbonate-process-model.git
+  commit: null                    # TO SET: the first commit that has the column model
+
+engine:
+  name: kei_co2_python
+
+column:                           # CarbonateColumnModel(...)
+  dz: 2.0                         # m; without dz and n_layers, the water column file's own layers
+  n_layers: 40
+  dt: 900.0                       # s
+
+water_column:                     # load_roms_column(...): starting DIC, ALK, T, S, PO4, SiO3, and the mixing
+  location: ../water_column/synthetic_roms_marbl.nc   # SYNTHETIC, in the layout of ROMS-MARBL output
+  file_hash: 8d2aaa783420970b7ea50f010a4aee2a870d08548b6f3cfc3ca142d058fb9e65   # sha256; the run stops if the file differs
+  xi: 1
+  eta: 1
+  record: 0                       # one time; held constant through the run
+
+run:                              # CarbonateColumnModel.run(...)
+  days: 3
+  wind: 7.0                       # m/s
+  atm_co2: 420.0                  # ppm
+  piston_model: wanninkhof2014    # gas exchange: or wanninkhof1992, ho2011, liss_merlivat1986
+  output_every: 1800.0            # s
+
+# forcing:                        # optional hourly values in place of run's and water_column's: an `hour` column
+#   location: wind.csv            # plus any of wind, atm_co2, atm_pressure, mixed_layer_depth, temp, sal
+
+doses:                            # Dose(...), each under a label of one's choosing
+  first:
+    start_hour: 0
+    reagent: Mg(OH)2
+    moles_per_kg: 0.00024365853658536588   # 250 mmol/m^3 (1 mol/m^2)
+    depth_range: [0.0, 4.0]       # m; default: the mixed layer
+    particles:                    # a solid dose: its size distribution
+      median_radius: 3.0          # um
+      gsd: 1.8
+  second:
+    start_hour: 36
+    reagent: Mg(OH)2
+    moles_per_kg: 0.0009746341463414635    # 1000 mmol/m^3 (4 mol/m^2)
+    depth_range: [0.0, 4.0]
+    particles:
+      median_radius: 3.0
+      gsd: 1.8
+
+particles:                        # SizeResolvedParticles(...)
+  r_min: 0.1                      # um
+  r_max: 100.0
+  n_bins: 18
+  populations:
+    brucite:
+      mineral: Brucite
+      allow_growth: false
+      overrides:
+        roughness: 1000.0         # a placeholder: no measured value
+    aragonite:                    # onset and growth are the model's defaults, tuned to Ringham et al. (2024)
+      mineral: Aragonite
+      overrides:                  # no dissolution: its rates are blank in the mineral data
+        k_a25: 0.0
+        e_a: 0.0
+        acid_order: 0.5
+        k_n25: 0.0
+        e_n: 0.0
+
+output:
+  location: output/brucite_slurry_column.nc

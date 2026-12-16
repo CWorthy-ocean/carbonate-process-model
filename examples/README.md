@@ -8,7 +8,9 @@ is self-contained: run a notebook from its own folder, and a script from anywher
 | `tour/` | Learning the model: the guided tour (`model_demo.ipynb`, start here), sensitivity explorers, engine comparisons, sweeps |
 | `summary_figures/` | The summary figures of the work to date, and the script that makes them |
 | `slurry/` | Size-resolved particles (`particles=`): how slurry particle size and mixed-layer depth decide the alkalinity delivered |
-| `column_movie/` | A movie of brucite slurry doses in a 120 m water column (the particles model, with the package's chemistry, air-sea exchange and mixing), and a document of every value used and its source |
+| `column_movie/` | Movies of brucite slurry and NaOH doses in a water column (`CarbonateColumnModel`), each with a document of its values and results |
+| `water_column/` | A synthetic water column in the layout of ROMS-MARBL output, and the script that makes it |
+| `blueprint/` | A column run described by one YAML file, in the style of a C-Star blueprint |
 | `ringham2024/` | Fitting precipitation to the Ringham et al. (2024) NaOH experiments, with `MineralKinetics` and with size-resolved particles |
 | `particles_namelist/` | The particles model run on its own from Fortran-style namelists, with its built-in brucite chemistry |
 
@@ -65,18 +67,40 @@ is self-contained: run a notebook from its own folder, and a script from anywher
 
 ## column_movie/
 
-Example movies: they illustrate what the model can show, and are not validation tests.
+Example movies: they illustrate what the model can show, and are not validation tests. `movies/` is arranged by
+experiment, each in a simple column (uniform water, two-step mixing) and a realistic one:
 
-- `brucite_column_movie.py` — two brucite slurry doses into a 120 m column with a 20 m mixed layer;
-  the particles model carries brucite and calcite, the package's chemistry solves every layer each
-  step, and CO₂ is exchanged with the air. Writes `movies/brucite_column.mp4`, the same
-  movie as a looping `.gif`, and, beside them, `movies/brucite_column.md`: every parameterization, value and source, the placeholders, and the
+```
+movies/
+  brucite_slurry/       brucite_slurry_simple, brucite_slurry_realistic        (.mp4, .gif, and a .md for each)
+  runaway_aragonite/    runaway_aragonite_simple, runaway_aragonite_realistic
+  realistic_water_column.png    the realistic column's starting profiles
+```
+
+- `brucite_slurry_movie.py` — two brucite slurry doses into a 120 m column with a 20 m mixed layer,
+  sinking and dissolving; no CaCO₃ can form. Writes `movies/brucite_slurry/brucite_slurry_simple.mp4`, the same
+  movie as a looping `.gif`, and, beside them, `movies/brucite_slurry/brucite_slurry_simple.md`: every parameterization, value and source, the placeholders, and the
   run's results. About 3 minutes.
-- `aragonite_column_movie.py` — secondary precipitation: two NaOH doses into a 12 m mixed layer. The
+- `runaway_aragonite_movie.py` — secondary precipitation: two NaOH doses into a 12 m mixed layer. The
   first stays in solution; the second forms brucite (placeholder growth rate), then aragonite
-  (kinetics from the size-resolved fit in `ringham2024/`), which removes more alkalinity than the
+  (the package's onset and growth, tuned in `ringham2024/`), in water like those experiments', which removes more alkalinity than the
   doses added. Writes
-  `movies/aragonite_column.mp4`, `.gif` and `.md`.
+  `movies/runaway_aragonite/runaway_aragonite_simple.mp4`, `.gif` and `.md`.
+- `realistic_column_movies.py` — both experiments in a more realistic column: smooth profiles of mixing,
+  temperature, salinity, DIC and ALK, read from `water_column/synthetic_roms_marbl.nc`, with aragonite as the CaCO₃ that can form
+  in both. The slurry forms none. For the NaOH run the DIC and ALK are shifted to the Ringham experiments' water; in the
+  file's own water that run forms no aragonite. Writes the `_realistic` movies. About 5 minutes each.
+
+## water_column/
+
+- `make_synthetic_roms.py` — writes `synthetic_roms_marbl.nc`: formulas, not model output, with ucla-roms's
+  variable names, dimensions, units and depths, in one file. `load_roms_column` reads it as it would real output.
+
+## blueprint/
+
+- `brucite_slurry_column.yaml` — reproduces the run in `column_movie/movies/brucite_slurry/brucite_slurry_realistic.mp4`:
+  `python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml`. About a minute and a half; writes
+  `output/brucite_slurry_column.nc`.
 
 ## particles_namelist/
 
@@ -117,7 +141,8 @@ and the size-resolved particle fit are scored against it.
   (continuous nucleation, growth, Stokes settling instead of a fitted loss), fitted to the same
   targets and compared with `MineralKinetics` (`figures/ringham2024_particles.png`). It fits the
   pH 10.0-10.3 cases better and the held-back pH 9.5-9.9 aquaria worse: continuous nucleation
-  can't switch on as sharply as `MineralKinetics`'s threshold. `--fit` refits (~25 min).
+  can't switch on as sharply as `MineralKinetics`'s threshold. Kept as a comparison; the package's default
+  is the threshold. `--fit` refits (~25 min).
 
 To regenerate, in order (each step reads the previous one's caches):
 

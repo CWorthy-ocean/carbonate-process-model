@@ -29,6 +29,10 @@ the tank better than MineralKinetics (cost 2446 against 3202) but the
 held-back pH = 9.5-9.9 aquaria worse (12199 against 8400): continuous
 nucleation cannot switch on as sharply as MineralKinetics's threshold at
 Omega ~ 29, so it precipitates where the data show none.
+
+Kept as a comparison only: the package's default aragonite, and the column
+movie, use the waiting-time (induction) onset, which does better on the
+held-back cases.
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@ from functools import lru_cache
 import numpy as np
 
 from .base import (
-    MMOL_M3_PER_MOL_KG, T0_KELVIN, CarbonateState, Solver, SolverConvergenceError, Water,
+    MMOL_M3_PER_MOL_KG, PH_HI, PH_LO, PH_WINDOW, T0_KELVIN, CarbonateState, Solver, SolverConvergenceError, Water,
     check_bracket, omega_fields, seawater_mol_kg,
 )
 
@@ -270,8 +270,45 @@ def _drtsafe(ph_lo: float, ph_hi: float, k: _EquilibriumConstants, dic: float, t
     )
 
 
+def _drtsafe_layers(ph_lo, ph_hi, k: _EquilibriumConstants, dic, ta, pt, sit) -> np.ndarray:
+    """`_drtsafe` for arrays: Newton-bisection in every layer at once, to the same tolerance."""
+    lo, hi = np.array(ph_lo, dtype=float), np.array(ph_hi, dtype=float)
+    flo, fhi = _talk_dph(lo, k, dic, ta, pt, sit)[0], _talk_dph(hi, k, dic, ta, pt, sit)[0]
+    # Where the root has left a narrow bracket, use the full one (as `base.solve_near` does).
+    outside = flo * fhi > 0.0
+    if outside.any():
+        lo, hi = np.where(outside, PH_LO, lo), np.where(outside, PH_HI, hi)
+        flo, fhi = _talk_dph(lo, k, dic, ta, pt, sit)[0], _talk_dph(hi, k, dic, ta, pt, sit)[0]
+        for i in np.flatnonzero(~(flo * fhi <= 0.0)):
+            check_bracket(flo[i], fhi[i], lo[i], hi[i])
+            raise SolverConvergenceError(f"the alkalinity residual is not finite in layer {i}.")
+    below, above = np.where(flo < 0.0, lo, hi), np.where(flo < 0.0, hi, lo)  # residual < 0, >= 0
+    ph = 0.5 * (below + above)
+    for _ in range(_MAXIT):
+        f, df = _talk_dph(ph, k, dic, ta, pt, sit)
+        below, above = np.where(f < 0.0, ph, below), np.where(f < 0.0, above, ph)
+        newton = ph - f / df
+        inside = (newton - below) * (newton - above) <= 0.0
+        new = np.where(inside, newton, 0.5 * (below + above))
+        if np.all(np.abs(new - ph) < _XACC):
+            return new
+        ph = new
+    raise SolverConvergenceError(f"root finder did not converge within maxit={_MAXIT} iterations.")
+
+
 class KeiCO2PythonSolver(Solver):
     """Portable carbonate chemistry solver: pure numpy, no compiled extension required."""
+
+    def co2calc_layers(self, ph_prev=None, **inputs) -> CarbonateState:
+        """`Solver.co2calc_layers`, solving all the layers together (about 4 times faster for 30)."""
+        given = {name: np.atleast_1d(np.asarray(v, dtype=float)) for name, v in inputs.items() if v is not None}
+        n = max(a.size for a in given.values())
+        water = Water(**{name: np.broadcast_to(a, (n,)) for name, a in given.items()})
+        if ph_prev is None:
+            lo, hi = np.full(n, PH_LO), np.full(n, PH_HI)
+        else:
+            lo, hi = ph_prev - PH_WINDOW, ph_prev + PH_WINDOW
+        return self._solve(water, lo, hi)
 
     def _solve(self, water: Water, ph_lo: float, ph_hi: float) -> CarbonateState:
         # ca and mg only affect the omegas (see Solver.co2calc).
@@ -283,13 +320,15 @@ class KeiCO2PythonSolver(Solver):
         xco2 = water.atm_co2 * 1e-6
         atm_pressure = water.atm_pressure
 
-        k = _equilibrium_constants(temp, sal)
+        # Arrays (co2calc_layers) can't be cached.
+        k = (_equilibrium_constants.__wrapped__ if np.ndim(temp) else _equilibrium_constants)(temp, sal)
         if water.b is not None:
             # Override bt here, not inside _equilibrium_constants, so its
             # cache stays keyed on (temp, sal) alone.
             k = replace(k, bt=water.b)
 
-        solved_ph = _drtsafe(ph_lo, ph_hi, k, dic_mass, ta_mass, pt_mass, sit_mass)
+        root = _drtsafe_layers if np.ndim(temp) else _drtsafe
+        solved_ph = root(ph_lo, ph_hi, k, dic_mass, ta_mass, pt_mass, sit_mass)
 
         seawater = seawater_mol_kg(sal, mg=water.mg, ca=water.ca)
         htotal = 10.0**-solved_ph

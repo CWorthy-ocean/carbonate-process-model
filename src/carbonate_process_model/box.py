@@ -62,20 +62,13 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
-from .gas_transfer import piston_velocity
+from .gas_transfer import DEFAULT_GAS_TRANSFER, gas_transfer_name, piston_velocity
 from .kinetics import MineralKinetics, integrate
 from .chemistry.base import (
-    MMOL_M3_PER_MOL_KG, PH_HI, PH_LO, REAGENTS, T0_KELVIN, Solver, SolverConvergenceError, reagent_changes,
-    seawater_mol_kg,
+    MMOL_M3_PER_MOL_KG, REAGENTS, T0_KELVIN, Solver, reagent_changes, seawater_mol_kg, solve_near,
 )
 
 _SECONDS_PER_DAY = 86400.0
-
-# Once a previous solution exists, first try a pH bracket of the previous
-# step's pH +/- this window; fall back to the full default bracket if the
-# root has moved outside it (a forced jump, a dose, ...).
-_PH_WINDOW = 0.25
-
 
 def _divides(a: float, b: float) -> bool:
     """Whether `b` is a whole multiple of `a` (to rounding)."""
@@ -91,17 +84,6 @@ def _hourly(row, name, default):
     return value if pd.notna(value) else default
 
 
-def _solve_near(solve, ph_prev, inputs):
-    """Call `solve(**inputs)` in a narrow pH bracket around `ph_prev`,
-    retrying with the full default bracket if the root isn't in it."""
-    if ph_prev is not None:
-        try:
-            return solve(ph_lo=ph_prev - _PH_WINDOW, ph_hi=ph_prev + _PH_WINDOW, **inputs)
-        except SolverConvergenceError:
-            pass
-    return solve(ph_lo=PH_LO, ph_hi=PH_HI, **inputs)
-
-
 @dataclass(frozen=True)
 class Dose:
     """`moles_per_kg` (mol per kg seawater) of `reagent` added from
@@ -115,7 +97,11 @@ class Dose:
     solid particles of that size to the model's `particles` populations
     (`population` names one; by default the only one of that mineral). It
     then changes ALK, DIC and the cations only as it dissolves, and is not
-    counted in `alk_dose`. Without it, the reagent dissolves at once."""
+    counted in `alk_dose`. Without it, the reagent dissolves at once.
+
+    `depth_range` (top, bottom; m) is for `CarbonateColumnModel` only: where in
+    the column the dose goes, mixed evenly at `moles_per_kg` through that
+    range. By default, the mixed layer."""
 
     start_hour: float
     reagent: str
@@ -125,6 +111,30 @@ class Dose:
     dic_equiv: float = 0.0
     particles: object = None  # particles.SizeDistribution
     population: str | None = None
+    depth_range: tuple[float, float] | None = None
+
+
+def schedule_doses(doses: Sequence[Dose], dt: float, particles=None) -> dict[int, list[Dose]]:
+    """Each dose split into equal parts, one per step of `dt` s it spans, keyed by
+    step. `particles`: the model's `SizeResolvedParticles`, which a solid dose needs."""
+    doses_by_step: dict[int, list[Dose]] = {}
+    for d in doses:
+        if d.particles is not None:
+            if particles is None:
+                raise ValueError(f"dose of {d.reagent} has particles but the model has no particles=.")
+            particles.population(d.population or d.reagent)  # raises if there is no match
+        if not _divides(dt, d.start_hour * 3600.0) or (
+                d.duration_hours and not _divides(dt, d.duration_hours * 3600.0)):
+            raise ValueError(f"dose starting at hour {d.start_hour} for {d.duration_hours} h "
+                             f"doesn't fall on steps of dt={dt} s.")
+        parts = max(1, round(d.duration_hours * 3600.0 / dt))
+        first_step = round(d.start_hour * 3600.0 / dt)
+        for k in range(parts):
+            doses_by_step.setdefault(first_step + k, []).append(
+                replace(d, moles_per_kg=d.moles_per_kg / parts,
+                        alk_equiv=None if d.alk_equiv is None else d.alk_equiv / parts,
+                        dic_equiv=d.dic_equiv / parts))
+    return doses_by_step
 
 
 @dataclass
@@ -220,7 +230,7 @@ class CarbonateBoxModel:
         atm_pressure: float = 1.0,
         wshgt: float = 10.0,
         schmidt_model: int = 2,
-        piston_model: int = 1,
+        piston_model: str | int = DEFAULT_GAS_TRANSFER,
         mg: float | None = None,
         ca: float | None = None,
         b: float | None = None,
@@ -234,7 +244,10 @@ class CarbonateBoxModel:
         `dic0`/`alk` are the initial state. `dic_background`/`alk_background`
         are the dilution end-member, defaulting to `dic0`/`alk`. `mg`/`ca`/`b` (mol/kg
         seawater) replace the salinity-scaled background in every solve; see
-        `Solver.co2calc` for which backends use them. Each dose's start and
+        `Solver.co2calc` for which backends use them. `piston_model` picks the
+        wind-driven gas transfer by name from `gas_transfer.GAS_TRANSFER_MODELS`
+        (default Wanninkhof 2014); the `gas_transfer` column records it, or
+        "fixed" where the model has a `transfer_velocity`. Each dose's start and
         duration (may be fractional hours) must fall on steps. Each row has the step's start
         `time` (s) and `hour`; its inputs; and the state at the start of the
         step (post-dose at a dose step): `dic`, `alk`, `ca`, `mg` and `sio3`
@@ -250,12 +263,15 @@ class CarbonateBoxModel:
         """
         if not _divides(self.dt, days * _SECONDS_PER_DAY):
             raise ValueError(f"dt={self.dt} s doesn't divide {days} days into whole steps.")
-        doses_by_step = self._schedule(doses)
+        if any(d.depth_range is not None for d in doses):
+            raise ValueError("depth_range places a dose in a water column (CarbonateColumnModel); the box has no depth.")
+        doses_by_step = schedule_doses(doses, self.dt, self.particles)
         constants = dict(temp=temp, sal=sal, wind=wind, po4=po4, sio3=sio3, atm_co2=atm_co2,
                          atm_pressure=atm_pressure, mg=mg, ca=ca, b=b,
                          dic_background=dic0 if dic_background is None else dic_background,
                          alk_background=alk if alk_background is None else alk_background)
         gas = dict(wshgt=wshgt, schmidt_model=schmidt_model, piston_model=piston_model)
+        gas_used = gas_transfer_name(piston_model) if self.transfer_velocity is None else "fixed"
         forcing_by_hour = {} if self.forcing is None else self.forcing.to_dict("index")
 
         box = _Box(dic0, alk)
@@ -298,33 +314,12 @@ class CarbonateBoxModel:
             uptake += absorbed
 
             # 6. record
-            rows.append(self._record(time, hour_index, hour, state, start, flux, solids_at_start,
-                                     particles_at_start))
+            rows.append({**self._record(time, hour_index, hour, state, start, flux, solids_at_start,
+                                        particles_at_start), "gas_transfer": gas_used})
 
         return pd.DataFrame(rows)
 
     # ------------------------------------------------------------ the step
-
-    def _schedule(self, doses: Sequence[Dose]) -> dict[int, list[Dose]]:
-        """Each dose split into equal parts, one per step it spans, keyed by step."""
-        doses_by_step: dict[int, list[Dose]] = {}
-        for d in doses:
-            if d.particles is not None:
-                if self.particles is None:
-                    raise ValueError(f"dose of {d.reagent} has particles but the model has no particles=.")
-                self.particles.population(d.population or d.reagent)  # raises if there is no match
-            if not _divides(self.dt, d.start_hour * 3600.0) or (
-                    d.duration_hours and not _divides(self.dt, d.duration_hours * 3600.0)):
-                raise ValueError(f"dose starting at hour {d.start_hour} for {d.duration_hours} h "
-                                 f"doesn't fall on steps of dt={self.dt} s.")
-            parts = max(1, round(d.duration_hours * 3600.0 / self.dt))
-            first_step = round(d.start_hour * 3600.0 / self.dt)
-            for k in range(parts):
-                doses_by_step.setdefault(first_step + k, []).append(
-                    replace(d, moles_per_kg=d.moles_per_kg / parts,
-                            alk_equiv=None if d.alk_equiv is None else d.alk_equiv / parts,
-                            dic_equiv=d.dic_equiv / parts))
-        return doses_by_step
 
     def _conditions(self, row, c: dict) -> _Hour:
         """The hour's forcing row (or None) over `run()`'s constants `c`."""
@@ -351,9 +346,9 @@ class CarbonateBoxModel:
     def _dose_and_solve(self, box: _Box, hour: _Hour, chemical: Sequence[Dose], ph_prev):
         """Dissolve this step's `chemical` doses into the box and solve the carbonate system."""
         if not chemical:
-            return _solve_near(self.solver.co2calc, ph_prev, hour.solver_inputs(box))
+            return solve_near(self.solver.co2calc, ph_prev, hour.solver_inputs(box))
         for d in chemical:
-            state = _solve_near(self.solver.dose, ph_prev, dict(
+            state = solve_near(self.solver.dose, ph_prev, dict(
                 hour.solver_inputs(box), reagent=d.reagent, moles_per_kg=d.moles_per_kg,
                 alk_equiv=d.alk_equiv, dic_equiv=d.dic_equiv))
             ph_prev = state.ph
@@ -365,7 +360,7 @@ class CarbonateBoxModel:
                 box.ca_excess = state.ca - hour.ca_background
                 box.mg_excess = state.mg - hour.mg_background
         if not self.track_cations:  # the dose's state used the dosed cations; re-solve without them
-            state = _solve_near(self.solver.co2calc, state.ph, hour.solver_inputs(box))
+            state = solve_near(self.solver.co2calc, state.ph, hour.solver_inputs(box))
         return state
 
     def _step_particles(self, box: _Box, state, hour: _Hour) -> None:
@@ -391,7 +386,7 @@ class CarbonateBoxModel:
 
             def carbonate(chem):
                 nonlocal ph_last
-                solved = _solve_near(self.solver.co2calc, ph_last, hour.solver_inputs(_Box(*chem)))
+                solved = solve_near(self.solver.co2calc, ph_last, hour.solver_inputs(_Box(*chem)))
                 ph_last = solved.ph
                 return solved
 
@@ -442,13 +437,32 @@ class CarbonateBoxModel:
 
 def additional_uptake(model: CarbonateBoxModel, **run_kwargs) -> pd.DataFrame:
     """A dosed run (`run_kwargs` with a dose) against the same run without
-    the dose. Per step: the ALK added and retained, the additional CO2
-    uptake (mmol/m^3) and the uptake efficiency (mol C per mol ALK added)."""
+    the dose. Per step (ALK and uptake in mmol/m^3):
+
+    `alk_added`: the ALK of all the doses, as if every solid dose dissolved
+    completely (its "presumed" ALK). One value for the whole run.
+    `alk_released`: the ALK actually released so far: dissolved doses, plus
+    what the dosed solids have dissolved (net of any growth).
+    `alk_retained`: the dosed run's ALK above the no-dose run's.
+    `additional_uptake`: the extra CO2 taken up so far.
+    `efficiency`: additional_uptake / alk_added, mol C per mol ALK. Compares
+    doses on what was put in, so solid that sinks out undissolved counts against it.
+    `efficiency_released`: additional_uptake / alk_released, NaN until some is
+    released. Compares on what dissolved, so lost solid does not count."""
     dosed = model.run(**run_kwargs)
     baseline = model.run(**{**run_kwargs, "doses": ()})
     alk_added = dosed.alk_dose.sum()
+    alk_released = dosed.alk_dose.cumsum()
+    if model.particles is not None:
+        for population in model.particles.populations:
+            solid = dosed[f"particles_{population.label}_dosed"].iloc[-1]  # cumulative, mmol/m^3
+            if solid > 0.0:
+                alk_per_mol = reagent_changes(population.mineral, 1.0)["ALK"]
+                alk_added += alk_per_mol * solid
+                alk_released = alk_released + alk_per_mol * dosed[f"particles_{population.label}_dissolved"]
     extra = dosed.uptake - baseline.uptake
     return pd.DataFrame({
-        "hour": dosed.hour, "alk_added": alk_added, "alk_retained": dosed.alk - baseline.alk,
-        "additional_uptake": extra, "efficiency": extra / alk_added,
+        "hour": dosed.hour, "alk_added": alk_added, "alk_released": alk_released,
+        "alk_retained": dosed.alk - baseline.alk, "additional_uptake": extra,
+        "efficiency": extra / alk_added, "efficiency_released": extra / alk_released.where(alk_released > 0.0),
     })

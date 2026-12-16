@@ -6,7 +6,7 @@ import pytest
 from carbonate_process_model import particles
 
 from carbonate_process_model.kinetics import RateLaw
-from carbonate_process_model.box import CarbonateBoxModel, Dose
+from carbonate_process_model.box import CarbonateBoxModel, Dose, additional_uptake
 from carbonate_process_model.coupling import ParticlePopulation, SizeDistribution, SizeResolvedParticles
 from carbonate_process_model.chemistry.base import MMOL_M3_PER_MOL_KG
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
@@ -240,3 +240,28 @@ def test_induction_nucleation_seeds_calcite_in_the_box():
     np.testing.assert_allclose(ca_x + df.particles_calcite_mol, 0.0, atol=1e-9)
     np.testing.assert_allclose(df.alk - 2300.0, 2.0 * ca_x, atol=1e-9)
     np.testing.assert_allclose(df.dic - 2050.0, ca_x, atol=1e-9)
+
+
+def test_slurry_uptake_efficiency_counts_its_potential_and_released_alkalinity():
+    """A slurry's efficiency is finite: against the ALK it would give if it all dissolved
+    (`efficiency`), and against what it has released so far (`efficiency_released`)."""
+    brucite = ParticlePopulation("Brucite", overrides=dict(roughness=1000.0), allow_growth=False)
+    model = CarbonateBoxModel(KeiCO2PythonSolver(), cell_depth=10.0,
+                              particles=SizeResolvedParticles([brucite], r_min=0.5, r_max=100.0, n_bins=8))
+    doses = [Dose(0.0, "Mg(OH)2", 100e-6), Dose(0.0, "Mg(OH)2", 200e-6, particles=SLURRY)]  # dissolved, and slurry
+    out = additional_uptake(model, days=2, doses=doses, wind=7.0, **{k: v for k, v in WATER.items() if k != "wind"})
+    assert out.alk_added.to_numpy() == pytest.approx(2 * 300e-6 * MMOL_M3_PER_MOL_KG, rel=1e-6)
+    assert out.alk_released.iloc[0] == pytest.approx(2 * 100e-6 * MMOL_M3_PER_MOL_KG, rel=1e-6)
+    # Nothing precipitates and nothing is diluted, so the ALK released is the ALK retained.
+    assert out.alk_released.to_numpy() == pytest.approx(out.alk_retained.to_numpy(), rel=1e-6)
+    end = out.iloc[-1]
+    assert end.alk_released < end.alk_added  # some sank out or is still solid
+    assert 0.0 < end.efficiency < end.efficiency_released < 1.0
+
+
+def test_default_aragonite_seeds_the_smallest_bin():
+    """Its tuned 0.1 um seeds fit bins that start at 0.1 um."""
+    law = dict(k_a25=0.0, e_a=0.0, acid_order=0.5, k_n25=0.0, e_n=0.0)
+    particles_ = SizeResolvedParticles([ParticlePopulation("Aragonite", overrides=law)], r_min=0.1, r_max=30.0)
+    particles_.reset(10.0)
+    assert particles_.minerals[0].nucleation.omega_c == 29.0

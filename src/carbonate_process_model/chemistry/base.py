@@ -7,7 +7,7 @@ Defines the common `Solver` interface every backend implements, so
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from functools import lru_cache, partial
 
 import numpy as np
@@ -157,6 +157,16 @@ def check_bracket(flo: float, fhi: float, ph_lo: float, ph_hi: float) -> None:
         )
 
 
+def _scalar_or_layers(x):
+    """`x` as a float, or unchanged if it is an array (one value per layer)."""
+    return x if np.ndim(x) else float(x)
+
+
+def _cached_if_scalar(func, *args):
+    """Call the `lru_cache`d `func`, bypassing its cache for arrays, which can't be hashed."""
+    return (func.__wrapped__ if any(np.ndim(a) for a in args) else func)(*args)
+
+
 @lru_cache(maxsize=8)
 def mucci_ksp(temp: float, sal: float) -> tuple[float, float]:
     """Stoichiometric (aragonite, calcite) solubility products Ksp*,
@@ -178,7 +188,7 @@ def mucci_ksp(temp: float, sal: float) -> tuple[float, float]:
         + (-0.77712 + 0.0028426 * tk + 178.34 / tk) * sqrts
         - 0.07711 * sal + 0.0041249 * sqrts * sal
     )
-    return float(10.0**log_arag), float(10.0**log_calc)
+    return _scalar_or_layers(10.0**log_arag), _scalar_or_layers(10.0**log_calc)
 
 
 # Standard uncertainty in Mucci's pKsp* (aragonite and calcite), Orr et al. (2018).
@@ -200,18 +210,18 @@ def brucite_ksp_star(temp: float, sal: float) -> float:
     SR("Brucite"); no published seawater value exists."""
     c0, c1, c2, c3, c4, c5 = _BRUCITE_KSP_COEFFS
     tk = temp + T0_KELVIN
-    return float(np.exp(c0 + c1 / tk + c2 * np.log(tk) + (c3 + c4 / tk) * np.sqrt(sal) + c5 * sal))
+    return _scalar_or_layers(np.exp(c0 + c1 / tk + c2 * np.log(tk) + (c3 + c4 / tk) * np.sqrt(sal) + c5 * sal))
 
 
 def omega_brucite(mg_total: float, oh: float, temp: float, sal: float) -> float:
     """Brucite saturation: Mg_T x OH_T^2 / `brucite_ksp_star` (mol/kg seawater)."""
-    return mg_total * oh**2 / brucite_ksp_star(temp, sal)
+    return mg_total * oh**2 / _cached_if_scalar(brucite_ksp_star, temp, sal)
 
 
 def omega_fields(ca_total: float, co3: float, mg_total: float, oh: float, temp: float, sal: float) -> dict[str, float]:
     """Stoichiometric omegas (inputs mol/kg seawater): Ca_T x CO3_T / Mucci
     Ksp* for aragonite and calcite, and `omega_brucite`."""
-    ksp_arag, ksp_calc = mucci_ksp(temp, sal)
+    ksp_arag, ksp_calc = _cached_if_scalar(mucci_ksp, temp, sal)
     return dict(
         omega_aragonite=ca_total * co3 / ksp_arag,
         omega_calcite=ca_total * co3 / ksp_calc,
@@ -284,6 +294,22 @@ class Water:
     b: float | None = None  # total borate override, mol/kg seawater
 
 
+# Once a previous solution exists, `solve_near` first tries a pH bracket of it +/- this window.
+PH_WINDOW = 0.25
+
+
+def solve_near(solve, ph_prev, inputs):
+    """Call `solve(**inputs)` in a narrow pH bracket around `ph_prev` (None: no
+    previous solution), retrying with the full default bracket if the root has
+    moved outside it (a forced jump, a dose, ...)."""
+    if ph_prev is not None:
+        try:
+            return solve(ph_lo=ph_prev - PH_WINDOW, ph_hi=ph_prev + PH_WINDOW, **inputs)
+        except SolverConvergenceError:
+            pass
+    return solve(ph_lo=PH_LO, ph_hi=PH_HI, **inputs)
+
+
 class Solver(ABC):
     """Abstract interface for a carbonate chemistry solver backend.
 
@@ -332,6 +358,23 @@ class Solver(ABC):
         """
         water = Water(dic, alk, temp, sal, po4, sio3, atm_co2, atm_pressure, mg, ca, b)
         return self._solve(water, ph_lo, ph_hi if ph_hi is not None else self.default_ph_hi)
+
+    def co2calc_layers(self, ph_prev=None, **inputs) -> CarbonateState:
+        """`co2calc` for every layer of a column at once. Each input is an array,
+        one value per layer, or a scalar for all; `ph_prev` is the layers' previous
+        pH, if any, to start from. Returns a `CarbonateState` whose fields are
+        arrays (None where the backend gives None; no `uncertainty`).
+
+        This default solves the layers one by one; a backend that can solve
+        them together overrides it."""
+        arrays = {name: np.asarray(v, dtype=float) for name, v in inputs.items() if v is not None}
+        n = max([a.size for a in arrays.values()])
+        arrays = {name: np.broadcast_to(a, (n,)) for name, a in arrays.items()}
+        states = [solve_near(self.co2calc, None if ph_prev is None else float(ph_prev[k]),
+                             {name: float(a[k]) for name, a in arrays.items()}) for k in range(n)]
+        return CarbonateState(**{
+            f.name: None if getattr(states[0], f.name) is None else np.array([getattr(s, f.name) for s in states])
+            for f in fields(CarbonateState) if f.name != "uncertainty"})
 
     @abstractmethod
     def _solve(self, water: Water, ph_lo: float, ph_hi: float) -> CarbonateState:

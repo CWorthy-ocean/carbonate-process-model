@@ -73,8 +73,9 @@ class ParticlePopulation:
     terms, and the growth terms unless `allow_growth=False`.
     `nucleation`: how new particles form. Default (None): the induction-time
     law (`kinetics.InductionTimeAccumulator`) with the mineral's omega_c,
-    steepness, tau_ref, n_seed and r_seed from rate_parameters.csv, or no
-    nucleation if those are blank. Or pass an `InductionTimeAccumulator`
+    steepness, tau_ref, n_seed and r_seed from rate_parameters.csv (for
+    aragonite, tuned to the Ringham et al. 2024 data: see `kinetics`), or no
+    nucleation if those are blank. `r_seed` must lie within the size bins. Or pass an `InductionTimeAccumulator`
     (converted to the particles model's units), or a `particles.Nucleation`
     to use one of the particles model's continuous laws instead.
     """
@@ -107,7 +108,7 @@ def _particle_nucleation(pop: ParticlePopulation):
         return particles.Nucleation(
             law=particles.NUC_INDUCTION, omega_c=nuc.omega_c, steepness=nuc.steepness, tau_ref=nuc.tau_ref,
             n_seed=nuc.n_seed * KG_PER_M3,  # per kg -> per m^3
-            r_seed=nuc.r_seed * 1e6)  # m -> um
+            r_seed=round(nuc.r_seed * 1e6, 12))  # m -> um; rounded so that 1e-7 m is 0.1, not 0.0999..., um
     return nuc
 
 
@@ -165,12 +166,12 @@ class SizeResolvedParticles:
 
     # ------------------------------------------------------------- setup
 
-    def reset(self, cell_depth: float) -> None:
-        """Start a run in a box `cell_depth` m deep, with no particles."""
+    def reset(self, dz) -> None:
+        """Start a run with no particles, in a box `dz` m deep or a column of layers `dz` m thick."""
         p = self.params if self.params is not None else particles.default_params()
         if not self.settling:
             p = replace(p, cw=0.0)
-        self.column = particles.ParticleColumn(self.minerals, [cell_depth], self.r_min, self.r_max,
+        self.column = particles.ParticleColumn(self.minerals, np.atleast_1d(dz), self.r_min, self.r_max,
                                      self.n_bins, params=p)
         self.state = self.column.new_state()
         n = len(self.populations)
@@ -192,24 +193,29 @@ class SizeResolvedParticles:
 
     # ------------------------------------------------------------ coupling
 
-    def dose(self, population: int, moles_per_kg: float, sizes: SizeDistribution) -> None:
+    def dose(self, population: int, moles_per_kg: float, sizes: SizeDistribution, layer: int = 0) -> None:
         """Add solid: `moles_per_kg` mol per kg seawater to population index
-        `population` (see `population()`), spread over the bins as `sizes`."""
+        `population` (see `population()`) in `layer`, spread over the bins as `sizes`."""
         moles = moles_per_kg * MOL_M3_PER_MOL_KG
         if sizes.number is not None:
-            self.column.add_particles(self.state, population, 0, moles, number=sizes.number)
+            self.column.add_particles(self.state, population, layer, moles, number=sizes.number)
         else:
-            self.column.add_particles(self.state, population, 0, moles,
+            self.column.add_particles(self.state, population, layer, moles,
                                       median_radius=sizes.median_radius, gsd=sizes.gsd)
         self.totals["dosed"][population] += moles * 1e3
+
+    def step_layers(self, state: CarbonateState, temp, sal, dt: float) -> particles.ParticleStepResult:
+        """Advance the particles of every layer `dt` s under `state`'s chemistry (fields
+        one value per layer) and return what the particles model reports. Unlike
+        `step`, leaves `totals` alone: the column model keeps its own."""
+        omega = {p.label: saturation(state, p.mineral, p.scale) / p.solubility_factor for p in self.populations}
+        return self.column.step(self.state, particles.ParticleChemistry(omega, state.ph, temp, salt=sal), dt)
 
     def step(self, state: CarbonateState, temp: float, sal: float, dt: float) -> dict[str, float]:
         """Advance the particles `dt` s under `state`'s chemistry, in water of
         temperature `temp` (degC) and salinity `sal`; return the solute changes,
         mmol/m^3: {"DIC", "ALK", "Ca", "Mg"}."""
-        omega = {p.label: [saturation(state, p.mineral, p.scale) / p.solubility_factor]
-                 for p in self.populations}
-        res = self.column.step(self.state, particles.ParticleChemistry(omega, [state.ph], [temp], salt=[sal]), dt)
+        res = self.step_layers(state, temp, sal, dt)
         d = res.diagnostics
         for i, p in enumerate(self.populations):
             self.totals["export"][i] += res.export[p.label] * 1e3  # mmol/m^2
