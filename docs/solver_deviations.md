@@ -105,8 +105,8 @@ Where each backend's constants come from:
 
 | Backend | K0 (CO₂ solubility) | K1, K2 | K_B | K_W | K_S, K_F | K_Si, K_P | Ion pairs |
 |---|---|---|---|---|---|---|---|
-| KeiCO2Python | Weiss & Price (1980) `ff` (includes water vapour and fugacity) | Lueker (2000)\* | Dickson (1990) via Millero (1995) | Millero (1995), not converted to the total scale | Dickson (1990); Dickson & Riley (1979) | Millero (1995); DOE (1994) | implicit in the constants |
-| PyCO2SYS | Weiss (1974) | Lueker (2000) (`opt_k_carbonic=10`) | Dickson (1990) | Millero (1995), on the total scale | Dickson (1990); Dickson & Riley (1979) | Yao & Millero (1995) | implicit in the constants |
+| KeiCO2Python | Weiss & Price (1980) `ff` (includes water vapour and fugacity) | Lueker (2000)\* | Dickson (1990) via Millero (1995) | Millero (1995), on the total scale by a fixed −0.015 in ln K | Dickson (1990); Dickson & Riley (1979) | Millero (1995); DOE (1994) | implicit in the constants |
+| PyCO2SYS | Weiss (1974) | Lueker (2000) (`opt_k_carbonic=10`) | Dickson (1990) | Millero (1995), on the total scale by the exact ratio | Dickson (1990); Dickson & Riley (1979) | Yao & Millero (1995) | implicit in the constants |
 | PHREEQC | `pitzer.dat` CO₂(g) | from `pitzer.dat` log K and Pitzer parameters | same | same | same | same | MgCO₃⁰, MgOH⁺, CaB(OH)₄⁺, MgB(OH)₄⁺, HSO₄⁻; **no CaCO₃⁰ and no Ca–CO₃ interaction** |
 | Pytzer | Plummer & Busenberg (1982), with Pitzer γ_CO₂\* | from CWTD23's parameters | same | same | same | — | MgCO₃⁰, CaCO₃⁰, SrCO₃⁰, MgOH⁺, MgF⁺, CaF⁺, … |
 | MarChemSpec | its own, giving the same fCO₂ as Pytzer | CWTD23 (it reports the resulting K\*) | same | same | same | — | as Pytzer |
@@ -123,9 +123,11 @@ bracket, in 32-bit.
 
 Why:
 - **Lueker K1/K2:** it matches MARBL, and is on the same total scale as the other constants.
-- **Each engine keeps its other constants:** they define the engine. KeiCO2Python's unconverted
-  K_W is kept because it's what `kei_CO2.f90` (the MARBL-like model) does; it moves pH by at most
-  0.0014 at ALK 4300, about 0.1σ.
+- **Each engine keeps its other constants:** they define the engine. Millero (1995) gives K_W
+  on the seawater scale. KeiCO2Python converts it to the total scale by subtracting a fixed 0.015 from
+  ln K_W (and K_Si likewise), as `kei_CO2.f90` and MARBL do. PyCO2SYS uses the exact ratio, which varies
+  with temperature and salinity. At S 35 KeiCO2Python's K_W is 0.1% (0 °C) to 0.8% (30 °C) higher; this
+  moves pH by at most 0.0014 at ALK 4300, about 0.1σ.
 - **Solving in pH:** a fixed [H⁺] tolerance is too loose at high pH, where [H⁺] is below the
   tolerance itself, so an [H⁺]-space solve stops short of the true root at OAE-range pH. A
   tolerance in pH works at any pH.

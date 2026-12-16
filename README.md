@@ -37,7 +37,7 @@ examples/         tour/ (start here), slurry/, column_movie/, water_column/, blu
                   (see examples/README.md)
 docs/             box_model.md and particles_model.md (the reference for each), engine validation and
                   deviations, the MARBL coupling design, the particles model's Fortran-port notes
-scripts/          the MarChemSpec installer and the brucite Ksp* calibration
+scripts/          environment setup, the MarChemSpec installer, the brucite Ksp* calibration, the Fortran comparison
 reference_fortran/  KEI kei_CO2.f90, which the Python chemistry was ported from and is tested against
 ```
 
@@ -158,7 +158,7 @@ pytest                      # tests of optional engines that aren't installed sk
 Grouped by part: `tests/chemistry`, `tests/box`, `tests/column`, `tests/kinetics`, `tests/particles` and
 `tests/coupling` (including mass and element conservation across the coupling, agreement with
 `MineralKinetics` for single-size particles, and the boundary test). Three Pytzer-parametrized tests
-need a working JAX install.
+need a working JAX install. GitHub runs the tests on every pull request (`.github/workflows/tests.yml`).
 
 ## A water column
 

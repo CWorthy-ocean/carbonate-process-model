@@ -20,8 +20,7 @@ on single topics, and each section links to the relevant one.
 12. [The open science](#12-the-open-science)
 13. [Next steps](#13-next-steps)
 14. [Ensembles](#14-ensembles)
-15. [Known problems in the code and docs](#15-known-problems-in-the-code-and-docs)
-16. [References](#16-references)
+15. [References](#15-references)
 
 ---
 
@@ -696,6 +695,9 @@ works. This matters on Apple-silicon Macs, where an Intel conda would install an
 JAX library can't run under. On Windows, use `conda env create -f environment.yaml`. We have tested the script
 on an Apple-silicon Mac only. Engines you haven't installed are skipped in the tests.
 
+GitHub runs the same tests on Linux for every pull request and every change to `main`, with all the engines except
+MarChemSpec. Results are in the repository's Actions tab; merge only when they pass.
+
 Then open [`examples/tour/model_demo.ipynb`](../examples/tour/model_demo.ipynb), which introduces one
 feature at a time.
 
@@ -882,13 +884,12 @@ In suggested order. Later items depend on earlier ones.
 | 1 | **Get set up.** Install, run the tests, work through `model_demo.ipynb`, and do runs 1–3 above | Your numbers match this guide |
 | 2 | **Run the column model on real ROMS-MARBL output.** See [below](#the-column-model) | A real column loads, its depths and starting pH match ROMS's, and a dose runs |
 | 3 | **Let the column follow the larger model through time.** It uses ROMS-MARBL output only as a starting condition today; see [below](#the-column-model) | A run uses many output times, and without a dose it tracks ROMS's own DIC and ALK |
-| 4 | **Fix the small known problems** in [section 15](#15-known-problems-in-the-code-and-docs) | Each is fixed, or recorded as intended |
-| 5 | **Review the literature for rates:** brucite growth and dissolution, aragonite and calcite growth in seawater, and nucleation on particles | `rate_parameters.csv` holds sourced values or ranges |
-| 6 | **Run the screening ensembles** ([section 14](#14-ensembles)) | We know which unknown rates change the conclusions, and which don't |
-| 7 | **Finish the Ringham analysis:** fit the tank loss without brucite, then test faster CO₂ uptake at high pH | One explanation for the tank's carbon is favoured, or shown to be undecidable |
-| 8 | **Improve the aragonite onset.** Add nucleation on existing particles, and fit to more than one data set | One set of values fits the pH 9.5–10.3 cases, or the onset has a stated uncertainty |
-| 9 | **Run one year with and without precipitation,** to see its effect on CO₂ uptake | A plot of both uptake curves, with an uncertainty range |
-| 10 | **Couple to MARBL in ROMS,** following [`marbl_coupling.md`](marbl_coupling.md) and [`particles_fortran_divergences.md`](particles_fortran_divergences.md) | A column in ROMS matches the Python column |
+| 4 | **Review the literature for rates:** brucite growth and dissolution, aragonite and calcite growth in seawater, and nucleation on particles | `rate_parameters.csv` holds sourced values or ranges |
+| 5 | **Run the screening ensembles** ([section 14](#14-ensembles)) | We know which unknown rates change the conclusions, and which don't |
+| 6 | **Finish the Ringham analysis:** fit the tank loss without brucite, then test faster CO₂ uptake at high pH | One explanation for the tank's carbon is favoured, or shown to be undecidable |
+| 7 | **Improve the aragonite onset.** Add nucleation on existing particles, and fit to more than one data set | One set of values fits the pH 9.5–10.3 cases, or the onset has a stated uncertainty |
+| 8 | **Run one year with and without precipitation,** to see its effect on CO₂ uptake | A plot of both uptake curves, with an uncertainty range |
+| 9 | **Couple to MARBL in ROMS,** following [`marbl_coupling.md`](marbl_coupling.md) and [`particles_fortran_divergences.md`](particles_fortran_divergences.md) | A column in ROMS matches the Python column |
 
 ### The column model
 
@@ -936,7 +937,7 @@ run is close to meaningless, and a range of runs is the honest result.**
 
 ### Ensembles worth running
 
-The ranges are starting suggestions, not literature values. Replace them after the review in step 5.
+The ranges are starting suggestions, not literature values. Replace them after the review in step 4.
 
 **A. Which unknowns matter? (do this first)**
 Vary every weak parameter from section 10 at once, with about 10–20 runs per parameter, and rank their
@@ -1067,21 +1068,7 @@ larger: 200 five-day columns would need about 1.5 core-hours, and 200 one-year c
 
 ---
 
-## 15. Known problems in the code and docs
-
-None of these stops the model running. They are listed so you don't have to rediscover them.
-
-| Problem | Effect | Suggested fix |
-|---|---|---|
-| The docs disagree on whether the default engine's $K_W$ is on the total pH scale (`solver_deviations.md` says no, `validation_cases.md` says yes) | Confusing. The value is 0.2–0.6% above PyCO2SYS's, so the effect is small | Check the source and correct one |
-| Some gas-transfer formulas have changed since the time-stepping tables in `validation_cases.md` were made | Those tables may not be reproducible with the current code | Rerun them, or mark them as historical |
-| The ROMS reader has been tested only on a synthetic file | Real output may differ in some detail | [Step 2](#13-next-steps) |
-| The saved figure and data in `examples/slurry/figures/` are out of date | A fresh run delivers up to 3 percentage points more alkalinity. The gas-transfer default is not the cause | Rerun `brucite_slurry.py` (about 5 minutes) |
-| No automatic tests on GitHub | A broken change can be merged unnoticed | Add a GitHub Actions workflow that runs `pytest` |
-
----
-
-## 16. References
+## 15. References
 
 **Carbonate chemistry**
 - Dickson (1990), *J. Chem. Thermodynamics* 22, 113: bisulfate constant.

@@ -4,8 +4,8 @@ against each other (pH, [CO3--], omega, composition overrides, PHREEQC dosing).
 Expected pH values are the single-shot cases recorded in
 docs/validation_cases.md (Cases 1-4), derived by running the compiled
 Fortran reference (via KeiCO2FortranSolver, a thin f2py wrapper around it).
-See that doc for the full hourly time-stepping comparison, which needs
-the standalone kei_CO2_test.exe built and run outside of pytest.
+The hourly time-stepping comparison in that doc is made by
+scripts/compare_fortran_hourly.py, outside of pytest.
 """
 
 import pytest

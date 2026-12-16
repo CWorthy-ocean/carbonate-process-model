@@ -82,7 +82,7 @@ def main() -> None:
     b.axhline(alk_max, color="0.5", ls=":", lw=1)
     b.set_xlabel("days after dose")
     b.set_ylabel("ΔALK (mmol/m³)")
-    b.legend(frameon=False)
+    b.legend(frameon=False, loc="center right", bbox_to_anchor=(1.0, 0.41))  # between the lines
     b.set_title(f"ALK in a {depth:.0f} m mixed layer", loc="left", fontsize=11)
     fig.tight_layout()
     fig.savefig(out / "brucite_slurry.png", dpi=200)

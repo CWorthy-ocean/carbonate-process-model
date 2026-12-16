@@ -61,7 +61,7 @@ is self-contained: run a notebook from its own folder, and a script from anywher
 
 - `brucite_slurry.py` — an Mg(OH)2 slurry dosed as size-resolved particles (`particles=`): how
   median particle size and mixed-layer depth decide how much of the dose's alkalinity the box
-  receives before particles sink out, against the instant dose. About 5 minutes. Writes
+  receives before particles sink out, against the instant dose. About 3 minutes. Writes
   `figures/brucite_slurry.png` and its data.
 
 ## column_movie/

@@ -138,7 +138,8 @@ def _equilibrium_constants(temp: float, sal: float) -> _EquilibriumConstants:
         + np.log(1.0 - 0.001005 * sal)
     )
 
-    # kw = [H][OH]. Millero p.670 (1995) using composite data.
+    # kw = [H][OH]. Millero p.670 (1995) using composite data; 148.9652 is his 148.9802
+    # less 0.015, a fixed conversion from the seawater to the total pH scale.
     kw = np.exp(
         -13847.26 * invtk + 148.9652 - 23.6521 * dlogtk
         + (118.67 * invtk - 5.977 + 1.0495 * dlogtk) * sqrts
