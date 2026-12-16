@@ -65,11 +65,18 @@ is self-contained: run a notebook from its own folder, and a script from anywher
 
 ## column_movie/
 
+Example movies: they illustrate what the model can show, and are not validation tests.
+
 - `brucite_column_movie.py` — two brucite slurry doses into a 120 m column with a 20 m mixed layer;
   the particles model carries brucite and calcite, the package's chemistry solves every layer each
-  step, and CO₂ is exchanged with the air. Writes `movies/brucite_column.gif` and, beside it,
-  `movies/brucite_column.md`: every parameterization, value and source, the placeholders, and the
+  step, and CO₂ is exchanged with the air. Writes `movies/brucite_column.mp4`, the same
+  movie as a looping `.gif`, and, beside them, `movies/brucite_column.md`: every parameterization, value and source, the placeholders, and the
   run's results. About 3 minutes.
+- `aragonite_column_movie.py` — secondary precipitation: two NaOH doses into a 12 m mixed layer. The
+  first stays in solution; the second forms brucite (placeholder growth rate), then aragonite
+  (kinetics from the size-resolved fit in `ringham2024/`), which removes more alkalinity than the
+  doses added. Writes
+  `movies/aragonite_column.mp4`, `.gif` and `.md`.
 
 ## particles_namelist/
 
