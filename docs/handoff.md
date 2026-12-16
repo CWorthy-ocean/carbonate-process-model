@@ -904,7 +904,8 @@ The column model is in the package, with tests (section 9). What is left:
 - **Layer thickness.** In the NaOH test the aragonite formed changes by 1% between 1, 2 and 4 m layers, but the amount sunk out of
   the bottom changes by over 20%. Check it for your own run.
 - **Very large doses are slow**, because precipitation forces short steps: a second NaOH dose of 3000 mmol/m³ took 7 minutes for 4 days.
-- **The blueprint** has no pinned commit yet, and covers the column, not the box.
+- **The blueprint** covers the column, not the box. Its `code.commit` pins the model version; update it when the model changes.
+  It has not been run through C-Star itself.
 
 Keep the box: it is the one-layer test case, and the Ringham fits use it.
 
