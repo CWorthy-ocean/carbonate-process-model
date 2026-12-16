@@ -98,7 +98,7 @@ src/carbonate_process_model/
   column.py            the water-column model: the box with depth (section 9)
   doses.py             doses of reagents, for the box and the column
   water_column.py      reads the column's starting water and mixing from files
-  blueprint.py         runs the column model from one YAML file
+  blueprint.py         runs the box or the column model from one YAML file
   chemistry/
     base.py            what every engine shares: seawater recipe, omegas, units, reagents
     kei_co2_python.py  the default engine
@@ -780,14 +780,18 @@ python examples/column_movie/runaway_aragonite_movie.py --redraw   # redraw the 
 
 To change the experiment, copy the script and edit `SCENARIO` and `DOSES` at the top.
 
-### Run 5: a water column from one file
+### Run 5: a box or a water column from one file
 
 ```bash
+python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_box.yaml
 python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml
 ```
 
-The [blueprint](../examples/blueprint/brucite_slurry_column.yaml) is a YAML file that says everything about the run, in the style
-of C-Star's. It reproduces the `brucite_slurry_realistic` movie's run exactly. Copy it and edit it to make a new run.
+A blueprint is a YAML file that says everything about the run, in the style of C-Star's. A `box` section runs the box; a
+`column` section runs the column. The [box blueprint](../examples/blueprint/brucite_slurry_box.yaml) is the README's brucite
+slurry run. The [column blueprint](../examples/blueprint/brucite_slurry_column.yaml) reproduces the `brucite_slurry_realistic`
+movie's run exactly. Copy one and edit it to make a new run. The output is NetCDF. Totals such as `uptake` are per m³ for the
+box and per m² for the column; each variable's `units` says which.
 
 ### Run 6: hourly forcing
 
@@ -905,8 +909,8 @@ The column model is in the package, with tests (section 9). What is left:
 - **Layer thickness.** In the NaOH test the aragonite formed changes by 1% between 1, 2 and 4 m layers, but the amount sunk out of
   the bottom changes by over 20%. Check it for your own run.
 - **Very large doses are slow**, because precipitation forces short steps: a second NaOH dose of 3000 mmol/m³ took 7 minutes for 4 days.
-- **The blueprint** covers the column, not the box. Its `code.commit` pins the model version; update it when the model changes.
-  It has not been run through C-Star itself.
+- **Blueprints** run the box or the column. Their `code.commit` pins the model version; update it when the model changes.
+  They have not been run through C-Star itself.
 
 Keep the box: it is the one-layer test case, and the Ringham fits use it.
 

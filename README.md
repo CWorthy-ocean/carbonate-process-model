@@ -24,7 +24,7 @@ src/carbonate_process_model/
   column.py       the water column and its time step: CarbonateColumnModel
   water_column.py starting water and mixing for the column, from ROMS-MARBL output and other files
   doses.py        doses of reagents (Dose), for the box and the column
-  blueprint.py    runs the column model from one YAML file
+  blueprint.py    runs the box or the column model from one YAML file
   chemistry/      the carbonate-chemistry engines (Solver, CarbonateState, six backends)
   kinetics.py     MineralKinetics (single-size particles, `minerals=`) and the mineral data
                   (data/rate_parameters.csv) that both particle options use
@@ -181,9 +181,13 @@ Without a file, give the layers, the mixing and the water: `CarbonateColumnModel
 mixed_layer_depth=20.0)` and `run(dic0=..., alk=..., temp=..., sal=..., ...)`. The step and its assumptions are in
 `column.py`'s docstring; what a ROMS file must hold is in `load_roms_column`'s.
 
-The same from one YAML file, with `examples/blueprint/brucite_slurry_column.yaml` as the annotated example:
+## A run from one YAML file
+
+A blueprint describes a whole run, of the box (a `box` section) or of the column (a `column` section), and
+writes NetCDF. The annotated examples:
 
 ```bash
+python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_box.yaml
 python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml
 ```
 
@@ -191,8 +195,8 @@ python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_co
 
 `examples/README.md` describes each folder: `tour/` (learning the model), `slurry/` (particle size
 against mixed-layer depth), `column_movie/` (movies of slurry and NaOH doses in a water column, each with a
-document of its values), `water_column/` (a synthetic file in the layout of ROMS-MARBL output), `blueprint/` (a column run
-as one YAML file), `ringham2024/` (fitting precipitation to the Ringham et al.
+document of its values), `water_column/` (a synthetic file in the layout of ROMS-MARBL output), `blueprint/` (a box run and a
+column run, each as one YAML file), `ringham2024/` (fitting precipitation to the Ringham et al.
 2024 NaOH experiments) and `summary_figures/`.
 
 ## Relation to Fortran

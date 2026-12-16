@@ -10,7 +10,7 @@ is self-contained: run a notebook from its own folder, and a script from anywher
 | `slurry/` | Size-resolved particles (`particles=`): how slurry particle size and mixed-layer depth decide the alkalinity delivered |
 | `column_movie/` | Movies of brucite slurry and NaOH doses in a water column (`CarbonateColumnModel`), each with a document of its values and results |
 | `water_column/` | A synthetic water column in the layout of ROMS-MARBL output, and the script that makes it |
-| `blueprint/` | A column run described by one YAML file, in the style of a C-Star blueprint |
+| `blueprint/` | A box run and a column run, each described by one YAML file in the style of a C-Star blueprint |
 | `ringham2024/` | Fitting precipitation to the Ringham et al. (2024) NaOH experiments, with `MineralKinetics` and with size-resolved particles |
 
 ## tour/
@@ -97,6 +97,9 @@ movies/
 
 ## blueprint/
 
+- `brucite_slurry_box.yaml` — one brucite slurry dose in a 10 m box, sinking out of the bottom (the README's example):
+  `python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_box.yaml`. A few seconds; writes
+  `output/brucite_slurry_box.nc`.
 - `brucite_slurry_column.yaml` — reproduces the run in `column_movie/movies/brucite_slurry/brucite_slurry_realistic.mp4`:
   `python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml`. About a minute and a half; writes
   `output/brucite_slurry_column.nc`.
