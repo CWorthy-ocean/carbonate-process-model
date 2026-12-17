@@ -66,6 +66,8 @@ _MOLAL_HEADINGS = frozenset(_PUNCH_HEADINGS) - {"ph_free", "sr_arag", "sr_calc",
 class PhreeqcSolver(Solver):
     """Solver backend that delegates the carbonate system solve to PHREEQC."""
 
+    reacts_any_reagent = True  # any REACTION reactant its database has
+
     def __init__(self, database: str = "pitzer.dat") -> None:
         try:
             from phreeqpython import PhreeqPython

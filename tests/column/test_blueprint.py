@@ -259,12 +259,20 @@ def test_check_lists_every_problem(blueprint):
     (BOX_EXAMPLE, _set("doses.slurry.particles.gsd", 0.8), "doses.slurry.particles", "gsd >= 1"),
     (BOX_EXAMPLE, _set("run.atm_co2", yaml.safe_load("atm_co2:")["atm_co2"]), "run.atm_co2", "empty"),
     (BOX_EXAMPLE, _set("run.days", 0), "run.days", "a run needs more than 0"),
+    (BOX_EXAMPLE, _set("run.piston_model", None), "run.piston_model", "empty: give a value, or leave it out"),
 ])
 def test_check_finds_what_run_refuses_at_its_start(example, change, key, says):
     blueprint = read_blueprint(example)
     change(blueprint, None)
     problems = check_blueprint(blueprint, example.parent)
     assert len(problems) == 1 and problems[0].startswith(f"{key}: ") and says in problems[0], problems
+
+
+def test_an_unknown_engine_leaves_reagents_unjudged():
+    blueprint = read_blueprint(BOX_EXAMPLE)
+    blueprint["engine"]["name"] = "phreeq"
+    blueprint["doses"]["slurry"] = {"start_hour": 1, "reagent": "KOH", "moles_per_kg": 1e-4}
+    assert [p.split(":")[0] for p in check_blueprint(blueprint, BOX_EXAMPLE.parent)] == ["engine.name"]
 
 
 def test_a_reagent_phreeqc_knows_needs_no_alk_equiv():
@@ -330,7 +338,7 @@ def test_output_is_optional(tmp_path):
     del blueprint["name"]
     run_blueprint(_write(blueprint, tmp_path))
     assert (tmp_path / "b.nc").is_file()  # without a name, the blueprint file's
-    blueprint["output"] = None  # left empty: as if left out
+    blueprint["output"] = {}  # left empty: as if left out
     run_blueprint(_write(blueprint, tmp_path))
     assert (tmp_path / "b.nc").stat().st_mtime_ns > (tmp_path / f"{read_blueprint(BOX_EXAMPLE)['name']}.nc").stat().st_mtime_ns
     blueprint["name"] = "../elsewhere"
@@ -341,7 +349,7 @@ def test_output_is_optional(tmp_path):
 def test_the_command_line_lists_every_problem_and_runs_nothing(tmp_path, monkeypatch):
     blueprint = read_blueprint(BOX_EXAMPLE)
     blueprint["run"].update(windd=7.0, days=0.001)
-    blueprint.update(dosing={}, output={})
+    blueprint.update(dosing={}, output={"file": "x.nc"})
     _never_run(monkeypatch)
     with pytest.raises(SystemExit) as stopped:
         main([str(_write(blueprint, tmp_path))])

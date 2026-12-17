@@ -88,8 +88,6 @@ ENGINES = {
     "pyco2sys": ("pyco2sys_backend", "PyCO2SYSSolver"), "phreeqc": ("phreeqc_backend", "PhreeqcSolver"),
     "pytzer": ("pytzer_backend", "PytzerSolver"), "marchemspec": ("marchemspec_backend", "MarChemSpecSolver"),
 }
-#: engines that react reagents beyond `REAGENTS` without `alk_equiv` (PHREEQC: any reactant its database has)
-_ANY_REAGENT = frozenset({"phreeqc"})
 _MODELS = {"box": CarbonateBoxModel, "column": CarbonateColumnModel}
 #: model -> the section only the other model has
 _NOT_FOR = {"box": "water_column", "column": "minerals"}
@@ -198,7 +196,7 @@ def _check_file(blueprint: Mapping, problems: _Problems) -> None:
     writes the output: `output.location`, or, without it, a file named after `name`."""
     if "application" not in blueprint:
         problems.add("application", f"missing: it should be {APPLICATION!r}")
-    output, name = blueprint.get("output"), blueprint.get("name")
+    output, name = blueprint.get("output") or None, blueprint.get("name")  # empty: as if left out
     if output is not None:
         if not isinstance(output, Mapping) or not isinstance(output.get("location"), str):
             problems.add("output", "should have a location: the NetCDF file to write")
@@ -210,7 +208,7 @@ def _check_file(blueprint: Mapping, problems: _Problems) -> None:
 
 def _output_path(blueprint: Mapping, path: Path) -> Path:
     """Where the command line writes the output of the blueprint at `path`."""
-    output, name = blueprint.get("output"), blueprint.get("name")
+    output, name = blueprint.get("output") or None, blueprint.get("name")
     if output is not None:
         return path.parent / output["location"]
     return path.parent / f"{path.stem if name is None else name}.nc"
@@ -387,7 +385,7 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
         b[name] = _mapping(_numbers_from_text(blueprint.get(name), name, problems), name, problems) or {}
     parts, ok = {}, True  # ok: every part was made, so the model can be
 
-    solver = None
+    solver, solver_class = None, None
     engine = b["engine"].pop("name", None)
     if engine not in ENGINES:
         problems.add("engine.name", ("missing" if engine is None else f"unknown engine {engine!r}") + f"; known: {sorted(ENGINES)}.")
@@ -430,7 +428,7 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
     doses = {label: _dose(spec, f"doses.{label}", kind, problems) for label, spec in b["doses"].items()}
     for label, dose in doses.items():  # what the engine's dose needs to know the reagent (see Solver.dose)
         if (dose is not None and dose.particles is None and dose.reagent not in REAGENTS and dose.alk_equiv is None
-                and engine not in _ANY_REAGENT):
+                and solver_class is not None and not solver_class.reacts_any_reagent):
             problems.add(f"doses.{label}.reagent", f"unknown reagent {dose.reagent!r}; known reagents are "
                          f"{sorted(REAGENTS)}. Another needs alk_equiv (and dic_equiv if it adds carbon)")
 
@@ -449,9 +447,10 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
     # the gas exchange and, for a column, the starting water (CarbonateColumnModel.run calls `_given`).
     run = b["run"]
     _check_arguments(model_class.run, run, "run", problems, {"self": "the model", "doses": "the doses section"})
+    given = {entry: value for entry, value in run.items() if value is not None}  # an empty one is refused above
     dt = model.dt if model is not None else b[kind].get("dt", _default(model_class, "dt"))
     if _is_number(dt) and dt > 0.0:
-        days = run.get("days")
+        days = given.get("days")
         if _is_number(days) and days <= 0.0:
             problems.add("run.days", f"{days:g} days: a run needs more than 0")
         elif _is_number(days) and not divides(dt, days * _SECONDS_PER_DAY):
@@ -459,7 +458,7 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
         elif days is not None and not _is_number(days):
             problems.add("run.days", f"should be a number of days, not {days!r}", TypeError)
         if kind == "column":
-            every = run.get("output_every", _default(model_class.run, "output_every"))
+            every = given.get("output_every", _default(model_class.run, "output_every"))
             if not (_is_number(every) and every > 0.0 and divides(dt, every)):
                 problems.add("run.output_every", f"{every!r} s is not a whole number of steps of dt={dt:g} s")
         for label, dose in doses.items():
@@ -468,7 +467,7 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
                 problems.attempt(f"doses.{label}", schedule_doses, [dose], dt, particles)
     if model is not None:
         if model.transfer_velocity is None:
-            problems.attempt("run.piston_model", gas_transfer_name, run.get("piston_model", _default(model_class.run, "piston_model")))
+            problems.attempt("run.piston_model", gas_transfer_name, given.get("piston_model", _default(model_class.run, "piston_model")))
         if kind == "column":
             starting = dict(dic="dic0", alk="alk", temp="temp", sal="sal", po4="po4", sio3="sio3", wind="wind",
                             atm_co2="atm_co2", atm_pressure="atm_pressure")
@@ -479,11 +478,16 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
     return model, dict(run, doses=list(doses.values()))
 
 
-def _checked(blueprint: Mapping, folder: str | Path):
-    """The model, the arguments for its `run`, and every problem found (and then no model)."""
+def _prepared(blueprint: Mapping, folder: str | Path, from_file: bool = False):
+    """The model and the arguments for its `run`. Raises BlueprintError with every problem
+    `check_blueprint` finds and, `from_file`, those of the entries the command line needs."""
     problems = _Problems(collect=True)
+    if from_file:
+        _check_file(blueprint, problems)
     model, arguments = _assemble(blueprint, folder, problems)
-    return model, arguments, problems.found
+    if problems.found:
+        raise BlueprintError(problems.found)
+    return model, arguments
 
 
 def check_blueprint(blueprint: Mapping, folder: str | Path) -> list[str]:
@@ -492,7 +496,9 @@ def check_blueprint(blueprint: Mapping, folder: str | Path) -> list[str]:
     or `doses.slurry.moles_per_kg`; [] if there are none. `folder`: where its paths start. Builds the
     model to check it, but never steps it or writes a file. C-Star's keys (`C_STAR_KEYS`), `code` and
     `output` are not checked, and `application` may be left out, though not set to another."""
-    return _checked(blueprint, folder)[2]
+    problems = _Problems(collect=True)
+    _assemble(blueprint, folder, problems)
+    return problems.found
 
 
 def build(blueprint: Mapping, folder: str | Path) -> tuple[CarbonateBoxModel | CarbonateColumnModel, dict]:
@@ -533,10 +539,7 @@ def simulate(blueprint: Mapping, folder: str | Path) -> xr.Dataset:
     `name` in the attributes. Raises BlueprintError with every problem `check_blueprint` finds before
     it runs anything. Reads the input files and writes nothing: callers add the blueprint's text
     (attribute `blueprint`) and write the file."""
-    model, arguments, problems = _checked(blueprint, folder)
-    if problems:
-        raise BlueprintError(problems)
-    return _results(model, arguments, blueprint)
+    return _results(*_prepared(blueprint, folder), blueprint)
 
 
 def run_blueprint(path: str | Path, write: bool = True) -> xr.Dataset:
@@ -548,12 +551,7 @@ def run_blueprint(path: str | Path, write: bool = True) -> xr.Dataset:
     blueprint = _load(path)
     if not (blueprint.get("code") or {}).get("commit"):
         warnings.warn("the blueprint has no code.commit, so it doesn't say which version of the model it needs.", stacklevel=2)
-    problems = _Problems(collect=True)
-    _check_file(blueprint, problems)
-    model, arguments, found = _checked(blueprint, path.parent)  # includes read_blueprint's other checks
-    if problems.found or found:
-        raise BlueprintError(problems.found + found)
-    ds = _results(model, arguments, blueprint)
+    ds = _results(*_prepared(blueprint, path.parent, from_file=True), blueprint)  # read_blueprint's checks too
     ds.attrs["blueprint"] = path.read_text()
     if write:
         output = _output_path(blueprint, path)
