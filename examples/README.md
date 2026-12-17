@@ -1,7 +1,8 @@
 # Examples
 
 Notebooks and scripts that use `carbonate_process_model`, in the `cpm` environment. Each folder
-is self-contained: run a notebook from its own folder, and a script from anywhere.
+is self-contained: run a notebook from its own folder, and a script from anywhere. Those that use
+the PHREEQC engine need the `phreeqc` extra, which the `cpm` environment has.
 
 | Folder | What's in it |
 |---|---|

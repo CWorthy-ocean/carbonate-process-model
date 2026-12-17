@@ -35,6 +35,13 @@ def test_load_forcing_requires_hour_column(tmp_path):
         load_forcing(csv)
 
 
+def test_load_forcing_refuses_an_hour_given_twice(tmp_path):
+    csv = tmp_path / "forcing.csv"
+    csv.write_text("hour,wind\n0,2.0\n1,3.0\n1,4.0\n")
+    with pytest.raises(ValueError, match=r"hours \[1\] more than once"):
+        load_forcing(csv)
+
+
 def test_forcing_with_no_matching_hours_matches_no_forcing():
     """A forcing table that never has a row for the current hour should
     behave exactly like forcing=None -- it never overrides anything."""

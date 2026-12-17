@@ -90,7 +90,8 @@ python scripts/install_marchemspec.py      # optional, Linux only: the MarChemSp
 that Pytzer works. On an Apple-silicon Mac an Intel conda would otherwise install an Intel Python, under which
 Pytzer's JAX can't run. On Windows, run the `conda env create` command itself.
 
-Or `pip install -e ".[test,viz]"` into an environment of your own (Python ≥ 3.10).
+Or `pip install -e ".[test,viz,phreeqc]"` into an environment of your own (Python ≥ 3.10); `phreeqc` adds the PHREEQC
+engine, which the default engine doesn't need.
 
 ## Quick start
 
@@ -190,6 +191,9 @@ writes NetCDF. The annotated examples:
 python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_box.yaml
 python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml
 ```
+
+It checks the whole blueprint first and lists every problem with the key it is at; from Python, `check_blueprint` does the
+same without running anything. C-Star, the CWorthy workflow tool, runs the same files.
 
 ## Examples
 

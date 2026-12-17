@@ -352,12 +352,18 @@ class CarbonateColumnModel:
     def _solve(self, solutes: np.ndarray, hour: dict, ph):
         return self.solver.co2calc_layers(ph_prev=ph, **self._water(solutes, hour))
 
-    def _add_dose(self, d: Dose, solutes: np.ndarray, hour: dict, ph, totals: dict) -> float:
-        """Add one step's part of dose `d` over its depth range; returns the mmol/m^2 of reagent."""
+    def dose_range(self, d: Dose, mixed_layer_depth: float) -> tuple[float, float]:
+        """Where dose `d` goes, (top, bottom) in m: its `depth_range`, or the mixed layer. Raises if
+        that isn't within the column."""
         bottom_of_column = self.depth_edges[-1]
-        top, bottom = d.depth_range if d.depth_range is not None else (0.0, min(hour["mixed_layer_depth"], bottom_of_column))
+        top, bottom = d.depth_range if d.depth_range is not None else (0.0, min(mixed_layer_depth, bottom_of_column))
         if not 0.0 <= top < bottom <= bottom_of_column * (1.0 + 1e-12):
             raise ValueError(f"dose depth_range {top, bottom} m must lie within the column, 0 to {bottom_of_column:g} m.")
+        return top, bottom
+
+    def _add_dose(self, d: Dose, solutes: np.ndarray, hour: dict, ph, totals: dict) -> float:
+        """Add one step's part of dose `d` over its depth range; returns the mmol/m^2 of reagent."""
+        top, bottom = self.dose_range(d, hour["mixed_layer_depth"])
         overlap = np.minimum(self.depth_edges[1:], bottom) - np.maximum(self.depth_edges[:-1], top)
         moles = d.moles_per_kg * np.maximum(overlap, 0.0) / self.dz  # mol/kg in each layer
         if d.particles is not None:

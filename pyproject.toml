@@ -15,7 +15,6 @@ dependencies = [
     "pandas",
     "scipy",
     "PyCO2SYS>=1.8.3,<1.9",
-    "phreeqpython",
     "xarray",
     "pyyaml",
     "netcdf4",  # newest releases may have no build for every Mac: see environment.yaml
@@ -26,6 +25,7 @@ test = ["pytest"]
 viz = ["matplotlib>=3.5", "pillow", "imageio-ffmpeg"]  # movies of a particles run (carbonate_process_model.viz)
 notebooks = ["matplotlib", "nbconvert", "ipykernel"]
 pytzer = ["pytzer>=0.6,<0.7"]  # pulls in JAX; 0.6 changed the API
+phreeqc = ["phreeqpython"]  # the PHREEQC engine (PhreeqcSolver); the default engine doesn't need it
 
 [tool.setuptools.packages.find]
 where = ["src"]

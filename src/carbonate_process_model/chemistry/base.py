@@ -319,6 +319,8 @@ class Solver(ABC):
 
     # Upper pH bound when the caller gives no `ph_hi`.
     default_ph_hi: float = PH_HI
+    # Whether `dose` reacts a reagent outside `REAGENTS` given without `alk_equiv` (see `dose`).
+    reacts_any_reagent: bool = False
 
     def co2calc(
         self,

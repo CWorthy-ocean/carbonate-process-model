@@ -66,8 +66,14 @@ _MOLAL_HEADINGS = frozenset(_PUNCH_HEADINGS) - {"ph_free", "sr_arag", "sr_calc",
 class PhreeqcSolver(Solver):
     """Solver backend that delegates the carbonate system solve to PHREEQC."""
 
+    reacts_any_reagent = True  # any REACTION reactant its database has
+
     def __init__(self, database: str = "pitzer.dat") -> None:
-        from phreeqpython import PhreeqPython
+        try:
+            from phreeqpython import PhreeqPython
+        except ImportError as err:
+            raise ImportError("the phreeqc engine (PhreeqcSolver) needs phreeqpython: "
+                              "pip install 'carbonate-process-model[phreeqc]'") from err
 
         self._pp = PhreeqPython(database=database)
         dll = self._pp.ip.dll

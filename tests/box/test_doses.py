@@ -1,5 +1,6 @@
 """Doses: reagents, ramps, cations (tracked or not), silicate, and the no-dose counterfactual."""
 
+import importlib.util
 import math
 
 import pandas as pd
@@ -8,6 +9,11 @@ import pytest
 from carbonate_process_model.box import CarbonateBoxModel, Dose, additional_uptake
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 _RHO_SW = 4.1 / 3.996
 
@@ -38,6 +44,7 @@ def test_dose_derives_alk_from_reagent_for_backend_without_dose_method():
     assert dosed.loc[5:, "alk"].to_numpy() == pytest.approx(dosed_alk, rel=1e-12)
 
 
+@needs_phreeqc
 def test_dose_reacts_via_solver_dose_for_phreeqc():
     """PhreeqcSolver has `dose`, so a dose event calls it for a real
     PHREEQC REACTION instead of bumping alk and re-solving."""
@@ -72,6 +79,7 @@ def test_dose_reacts_via_solver_dose_for_phreeqc():
     assert dosed.loc[5, "alk"] != pytest.approx(3300.0, abs=1.0)
 
 
+@needs_phreeqc
 def test_dose_without_alk_equiv_works_for_native_dose_backend():
     """alk_equiv is optional for a backend with a native dose() method
     (PhreeqcSolver): the solve itself doesn't need it, PhreeqcSolver.dose()
@@ -103,7 +111,7 @@ def test_unknown_reagent_without_alk_equiv_raises_clear_error():
         model.run(**kwargs, doses=[Dose(5, "Unobtainium", 1000e-6)])
 
 
-@pytest.mark.parametrize("solver_cls", [KeiCO2PythonSolver, PhreeqcSolver])
+@pytest.mark.parametrize("solver_cls", [KeiCO2PythonSolver, pytest.param(PhreeqcSolver, marks=needs_phreeqc)])
 def test_custom_reagent_dose_adds_its_equivalents_in_every_backend(solver_cls):
     """A reagent not in base.REAGENTS (here a carbon source with no
     alkalinity) has no composition to react, so every backend, PHREEQC
@@ -174,6 +182,7 @@ def test_untracked_cations_keep_alk_dic_but_background_ca():
     )
 
 
+@needs_phreeqc
 def test_untracked_cations_with_phreeqc_keep_the_reaction_alk():
     """A real REACTION's ALK/DIC carry over; only Ca2+ reverts to background."""
     kwargs = dict(days=1, dic0=2000.0, alk=2300.0, temp=20.0, sal=35.0, wind=0.0,
@@ -200,6 +209,7 @@ def test_excess_ca_persists_while_background_follows_salinity():
     assert (dosed["ca"] - baseline["ca"]).loc[2:].to_numpy() == pytest.approx(500.0 * _RHO_SW, rel=1e-9)
 
 
+@needs_phreeqc
 def test_phreeqc_carbonate_dose_adds_dic_and_persists():
     """A real CaCO3 REACTION adds ~1 mol DIC and ~2 eq ALK per mol, and
     both carry into later hours instead of reverting."""

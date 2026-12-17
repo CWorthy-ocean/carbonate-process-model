@@ -1,9 +1,17 @@
 """Tests for comparison.run_sweep/grid_points/random_points."""
 
+import importlib.util
+import pytest
+
 from carbonate_process_model.comparison import grid_points, random_points, run_sweep
 from carbonate_process_model.chemistry.base import RHO_SW
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 _BACKENDS = {"kei_co2_python": KeiCO2PythonSolver, "phreeqc": PhreeqcSolver}
 
@@ -37,6 +45,7 @@ def test_run_sweep_assigns_distinct_point_ids_and_keeps_swept_columns():
     assert (df["dic"] == 2000.0 * RHO_SW).all()  # from `fixed`, not `points`
 
 
+@needs_phreeqc
 def test_run_sweep_mg_only_moves_phreeqc():
     points = grid_points(mg=[0.04, 0.06])
     df = run_sweep(

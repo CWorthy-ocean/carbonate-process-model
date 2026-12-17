@@ -6,6 +6,9 @@
 # The same sections as brucite_slurry_column.yaml, except `box` in place of `column`, and the starting
 # water given under `run`, as a box has no water-column file. Entries are the model's own argument
 # names and units. What isn't set here (mineral rates, for one) is the pinned model's default.
+# The command checks the whole file before it runs anything, and lists every problem under its key
+# (e.g. `run.windd: ... did you mean 'wind'?`). C-Star runs the same file; the model ignores C-Star's
+# own keys (schema_version, state, baseline, ...), and C-Star ignores `output`.
 
 application: carbonate_process_model
 name: brucite-slurry-box
@@ -40,7 +43,7 @@ doses:                            # Dose(...), each under a label of one's choos
   slurry:
     start_hour: 0
     reagent: Mg(OH)2
-    moles_per_kg: 0.0002          # write 0.0002 or 2.0e-4: YAML reads 200e-6 as text
+    moles_per_kg: 0.0002          # write 0.0002 or 2.0e-4: YAML reads 200e-6 as text, which the check refuses
     particles:                    # a solid dose: its size distribution
       median_radius: 3.0          # um
       gsd: 1.6
@@ -59,5 +62,5 @@ particles:                        # SizeResolvedParticles(...): a range of sizes
 # minerals:                       # or single-size precipitation, which doesn't sink: each mineral with the
 #   Aragonite: {}                 # values to change, e.g. Aragonite: {loss: 0.5}
 
-output:
-  location: output/brucite_slurry_box.nc
+output:                           # optional: without it, <name>.nc beside this file. C-Star writes to its own
+  location: output/brucite_slurry_box.nc   # step directory instead.

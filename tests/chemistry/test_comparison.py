@@ -1,11 +1,17 @@
 """comparison.compare_solvers: running engines side by side, isolating their failures."""
 
+import importlib.util
 import pytest
 
 from carbonate_process_model.comparison import compare_solvers
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
 from carbonate_process_model.chemistry.pyco2sys_backend import PyCO2SYSSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 _RHO_SW = 4.1 / 3.996  # kei_CO2.f90's hardcoded seawater density; see docs/validation_cases.md
 
@@ -76,6 +82,7 @@ def test_compare_solvers_value_and_error_columns_are_mutually_exclusive():
     assert value_rows["error"].isna().all()
 
 
+@needs_phreeqc
 def test_compare_solvers_forwards_mg_ca_override():
     """compare_solvers passes mg/ca through to every backend -- only
     phreeqc actually responds, the same as calling co2calc() directly."""
@@ -92,6 +99,7 @@ def test_compare_solvers_forwards_mg_ca_override():
     assert ph(doubled_mg, "phreeqc") != pytest.approx(ph(baseline, "phreeqc"), abs=1e-4)
 
 
+@needs_phreeqc
 def test_compare_solvers_omits_si_aragonite_for_backends_without_it():
     """si_aragonite (PHREEQC's own thermodynamic Ksp) is phreeqc-only --
     unlike omega_aragonite, which kei_co2_python computes too."""
@@ -108,6 +116,7 @@ def test_compare_solvers_omits_si_aragonite_for_backends_without_it():
     assert "omega_aragonite" in kei_quantities
 
 
+@needs_phreeqc
 def test_compare_solvers_forwards_b_override():
     """compare_solvers passes b through to every backend -- kei_co2_python
     and phreeqc both actually respond (unlike mg/ca, where only phreeqc
@@ -125,6 +134,7 @@ def test_compare_solvers_forwards_b_override():
     assert ph(quadrupled_b, "phreeqc") != pytest.approx(ph(baseline, "phreeqc"), abs=1e-3)
 
 
+@needs_phreeqc
 def test_compare_solvers_si_is_phreeqc_only():
     backends = {"phreeqc": PhreeqcSolver, "pyco2sys": PyCO2SYSSolver}
     df = compare_solvers(

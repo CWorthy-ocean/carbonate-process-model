@@ -1,5 +1,6 @@
 """Brucite (Mg(OH)2) saturation: total OH- and omega_brucite from every backend."""
 
+import importlib.util
 import itertools
 
 import pytest
@@ -8,6 +9,11 @@ from carbonate_process_model.chemistry.base import RHO_SW, brucite_ksp_star, sea
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
 from carbonate_process_model.chemistry.pyco2sys_backend import PyCO2SYSSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 
 def _water(alk_umol_kg, temp=20.0, sal=35.0):
@@ -22,6 +28,7 @@ def _pytzer():
 
 
 @pytest.mark.parametrize("temp, sal, alk", list(itertools.product((2.0, 25.0), (25.0, 38.0), (3300.0, 4300.0))))
+@needs_phreeqc
 def test_phreeqc_omega_brucite_matches_its_own_saturation_ratio(temp, sal, alk):
     """brucite_ksp_star is calibrated to PHREEQC's SR("Brucite")."""
     state = PhreeqcSolver().co2calc(**_water(alk, temp, sal))
@@ -29,6 +36,7 @@ def test_phreeqc_omega_brucite_matches_its_own_saturation_ratio(temp, sal, alk):
 
 
 @pytest.mark.parametrize("make_solver", [KeiCO2PythonSolver, PyCO2SYSSolver, _pytzer])
+@needs_phreeqc
 def test_backends_agree_with_phreeqc_on_oh_and_omega_brucite(make_solver):
     """Same stoichiometric basis everywhere; differences come only from pH
     (OH- enters squared)."""
