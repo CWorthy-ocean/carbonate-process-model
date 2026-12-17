@@ -19,9 +19,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install the package, with the optional Pytzer engine
+      - name: Install the package, with the optional Pytzer and PHREEQC engines
         # Only ready-made netCDF4, as in environment.yaml: one built here can lack HDF5.
-        run: python -m pip install --only-binary=netCDF4 -e ".[test,viz,pytzer]" meson ninja charset-normalizer
+        run: python -m pip install --only-binary=netCDF4 -e ".[test,viz,pytzer,phreeqc]" meson ninja charset-normalizer
       - name: Build the Fortran engine
         run: |
           sudo apt-get update && sudo apt-get install -y gfortran

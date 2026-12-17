@@ -1,5 +1,6 @@
 """The box's time step: dilution, gas transfer, step length, solver inputs."""
 
+import importlib.util
 import math
 
 import pandas as pd
@@ -9,6 +10,11 @@ from carbonate_process_model.box import CarbonateBoxModel, Dose
 from carbonate_process_model.chemistry.base import seawater_mol_kg
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 _SW35 = seawater_mol_kg(35.0)  # S=35 reference composition, mol/kg seawater
 
@@ -23,6 +29,7 @@ def _hourly(solver, **kwargs):
 _SEAWATER_KWARGS = dict(dic0=2000.0, alk=2300.0, temp=20.0, sal=35.0)
 
 
+@needs_phreeqc
 def test_run_passes_composition_overrides_to_solver():
     """mg/ca/b reach every hour's solve: b moves KeiCO2PythonSolver's pH,
     ca moves only its omega, and the PHREEQC dose hour honors mg."""

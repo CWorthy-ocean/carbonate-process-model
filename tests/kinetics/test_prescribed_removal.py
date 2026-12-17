@@ -1,5 +1,6 @@
 """Prescribed removal: instant precipitation, the long-time limit of kinetic runs."""
 
+import importlib.util
 import pytest
 
 from carbonate_process_model.kinetics import precipitate_to_omega, prescribed_removal, saturation
@@ -7,6 +8,11 @@ from carbonate_process_model.chemistry.base import MMOL_M3_PER_MOL_KG, RHO_SW
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
 from carbonate_process_model.chemistry.pyco2sys_backend import PyCO2SYSSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 # NaOH-dosed water: supersaturated in aragonite (~27) and brucite (~9).
 _WATER = dict(dic=2000 * RHO_SW, alk=4500 * RHO_SW, temp=20.0, sal=35.0)
@@ -21,7 +27,7 @@ def _pytzer():
 
 # (solver factory, relative tolerance): exact for explicit stoichiometry;
 # PHREEQC's REACTION also changes water mass and its pH comes from bisection.
-_SOLVERS = [(KeiCO2PythonSolver, 1e-9), (PyCO2SYSSolver, 1e-9), (PhreeqcSolver, 1e-4)]
+_SOLVERS = [(KeiCO2PythonSolver, 1e-9), (PyCO2SYSSolver, 1e-9), pytest.param(PhreeqcSolver, 1e-4, marks=needs_phreeqc)]
 
 
 @pytest.mark.parametrize("make_solver, rel", _SOLVERS + [(_pytzer, 1e-9)])
@@ -80,6 +86,7 @@ def test_precipitate_to_omega_reaches_target(mineral, target):
         assert unchanged.alk == pytest.approx(undersaturated["alk"], rel=1e-12)
 
 
+@needs_phreeqc
 def test_backends_agree_on_long_time_limits():
     """The equilibrium end state is nearly backend-independent: the same
     aragonite removal to Omega=1 within 1%, brucite within 5%."""

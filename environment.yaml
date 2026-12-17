@@ -14,6 +14,6 @@ dependencies:
   - pip:
       # Only ready-made netCDF4: on an Apple-silicon Mac, pip built 1.7.5 itself, without HDF5, and it didn't import.
       - --only-binary=netCDF4
-      - -e ".[test,viz,notebooks,pytzer]"
+      - -e ".[test,viz,notebooks,pytzer,phreeqc]"
 variables:
   PYTHONNOUSERSITE: "1"

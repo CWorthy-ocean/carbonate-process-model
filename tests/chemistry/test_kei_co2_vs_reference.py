@@ -8,12 +8,18 @@ The hourly time-stepping comparison in that doc is made by
 scripts/compare_fortran_hourly.py, outside of pytest.
 """
 
+import importlib.util
 import pytest
 
 from carbonate_process_model.chemistry.base import SolverConvergenceError, Water, seawater_mol_kg
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
 from carbonate_process_model.chemistry.pyco2sys_backend import PyCO2SYSSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 _RHO_SW = 4.1 / 3.996  # kei_CO2.f90's hardcoded seawater density; see docs/validation_cases.md
 _SW35 = seawater_mol_kg(35.0)  # S=35 reference composition, mol/kg seawater
@@ -163,6 +169,7 @@ def test_pyco2sys_opt_k_carbonic_changes_result():
     assert millero_ph != pytest.approx(default_ph, abs=1e-6)
 
 
+@needs_phreeqc
 def test_phreeqc_alkalinity_bisection_converges():
     solver = PhreeqcSolver()
     alk_umol_kg = 2300.0
@@ -177,6 +184,7 @@ def test_phreeqc_alkalinity_bisection_converges():
     assert result["alk"] == pytest.approx(alk_mol_kg, abs=1e-8)
 
 
+@needs_phreeqc
 def test_phreeqc_ph_increases_monotonically_with_alk():
     solver = PhreeqcSolver()
     phs = [
@@ -186,6 +194,7 @@ def test_phreeqc_ph_increases_monotonically_with_alk():
     assert phs == sorted(phs)
 
 
+@needs_phreeqc
 def test_phreeqc_mg_ca_override_changes_the_solve():
     """mg/ca (mol/kg seawater) replace the salinity-derived default for that ion --
     only PhreeqcSolver has a mechanism to respond to them at all."""
@@ -225,7 +234,7 @@ def test_mg_ca_are_ignored_by_kei_co2_fortran():
     assert with_mg_ca.ph == pytest.approx(baseline.ph, abs=1e-12)
 
 
-@pytest.mark.parametrize("solver_cls", [KeiCO2PythonSolver, PyCO2SYSSolver, PhreeqcSolver])
+@pytest.mark.parametrize("solver_cls", [KeiCO2PythonSolver, PyCO2SYSSolver, pytest.param(PhreeqcSolver, marks=needs_phreeqc)])
 def test_b_override_moves_ph_in_every_real_backend(solver_cls):
     """Unlike mg/ca, every backend except KeiCO2FortranSolver has a real
     boron-alkalinity term (each computes its own KB/total-borate
@@ -255,6 +264,7 @@ def test_b_is_ignored_by_kei_co2_fortran():
     assert with_b.ph == pytest.approx(baseline.ph, abs=1e-12)
 
 
+@needs_phreeqc
 def test_phreeqc_raises_on_out_of_bracket_case():
     """ALK=6000 is out of bracket for kei_co2_python (docs/validation_cases.md's
     dropped Case 4) at an explicitly narrowed ph_hi=10.0; PHREEQC's own
@@ -266,6 +276,7 @@ def test_phreeqc_raises_on_out_of_bracket_case():
         solver.co2calc(dic=2000 * _RHO_SW, alk=6000 * _RHO_SW, temp=20.0, sal=35.0, ph_hi=10.0)
 
 
+@needs_phreeqc
 def test_phreeqc_populates_both_si_and_omega():
     """PHREEQC reports its own thermodynamic saturation ratio (si_*) and the
     standard Mucci-basis omega_* -- two different quantities."""
@@ -276,6 +287,7 @@ def test_phreeqc_populates_both_si_and_omega():
     assert state.omega_aragonite is not None and state.omega_aragonite != state.si_aragonite
 
 
+@needs_phreeqc
 def test_phreeqc_co3_is_operational_total_not_free_ion_alone():
     """co3 must include MgCO3 (and CaCO3, always ~0 under pitzer.dat) on
     top of the free CO3-2 species -- otherwise it under-reports by about
@@ -288,6 +300,7 @@ def test_phreeqc_co3_is_operational_total_not_free_ion_alone():
     assert state.co3 == pytest.approx(kei_co3, rel=0.06)  # within ~5%, not the free-ion-only ~2x gap
 
 
+@needs_phreeqc
 def test_phreeqc_omega_differs_from_pyco2sys_only_by_co3():
     """PHREEQC's omega uses the same Mucci Ksp* and (to 0.04%) the same
     total Ca2+ as pyco2sys's, so its ratio to pyco2sys must equal the
@@ -304,6 +317,7 @@ def test_phreeqc_omega_differs_from_pyco2sys_only_by_co3():
         assert omega_ratio == pytest.approx(co3_ratio, rel=0.01)
 
 
+@needs_phreeqc
 def test_phreeqc_dose_reacts_the_solution_not_targets_alk():
     """dose() actually reacts NaOH with the solved baseline solution via a
     real PHREEQC REACTION -- it must not just return the baseline state
@@ -320,6 +334,7 @@ def test_phreeqc_dose_reacts_the_solution_not_targets_alk():
     assert dosed.ph == pytest.approx(9.0306, abs=1e-3)
 
 
+@needs_phreeqc
 def test_phreeqc_dose_reports_real_alk_not_the_pre_dose_value():
     """dose()'s returned state.alk is PHREEQC's own post-reaction ALK, not
     None (like co2calc()'s) and not the pre-reaction baseline it was given."""
@@ -335,6 +350,7 @@ def test_phreeqc_dose_reports_real_alk_not_the_pre_dose_value():
     assert dosed.alk > 2300 * _RHO_SW + 500 * _RHO_SW  # roughly the NaOH dose worth of ALK
 
 
+@needs_phreeqc
 def test_every_omega_uses_the_same_default_calcium():
     """Every backend's omega is total Ca2+ x [CO3--] / Mucci Ksp*, with the
     default Ca2+ taken from base.seawater_mol_kg (Millero 2008), so
@@ -378,6 +394,7 @@ def test_reagent_changes_derive_alk_from_cation_charge():
         reagent_changes("Unobtainium", 1.0)
 
 
+@needs_phreeqc
 def test_phreeqc_lowers_ph_hi_when_phreeqc_cannot_converge_there():
     """PHREEQC fails to converge at pH 13 in warm, low-salinity water
     (35 C, S=20); the default bracket must still solve by stepping its top

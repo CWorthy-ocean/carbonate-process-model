@@ -1,5 +1,6 @@
 """pco2surf is one quantity in every backend: dry-air CO2 at 1 atm."""
 
+import importlib.util
 import pytest
 import PyCO2SYS as pyco2
 
@@ -9,6 +10,11 @@ from carbonate_process_model.chemistry.base import (
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
 from carbonate_process_model.chemistry.pyco2sys_backend import PyCO2SYSSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 
 def _water(temp):
@@ -41,6 +47,7 @@ def test_empirical_backends_report_the_same_pco2(temp):
     assert py.dpco2 == pytest.approx(py.pco2surf - 420.0, rel=1e-12)
 
 
+@needs_phreeqc
 def test_native_pco2_is_kept():
     assert KeiCO2PythonSolver().co2calc(**_water(20.0)).pco2_native is None
     py = PyCO2SYSSolver().co2calc(**_water(20.0))
