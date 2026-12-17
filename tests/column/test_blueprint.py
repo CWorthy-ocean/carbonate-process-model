@@ -341,6 +341,10 @@ def test_output_is_optional(tmp_path):
     blueprint["output"] = {}  # left empty: as if left out
     run_blueprint(_write(blueprint, tmp_path))
     assert (tmp_path / "b.nc").stat().st_mtime_ns > (tmp_path / f"{read_blueprint(BOX_EXAMPLE)['name']}.nc").stat().st_mtime_ns
+    blueprint["output"] = ""
+    with pytest.raises(ValueError, match="output: should have a location"):
+        run_blueprint(_write(blueprint, tmp_path))
+    blueprint["output"] = None
     blueprint["name"] = "../elsewhere"
     with pytest.raises(ValueError, match="name: '../elsewhere' can't name the output file"):
         run_blueprint(_write(blueprint, tmp_path))

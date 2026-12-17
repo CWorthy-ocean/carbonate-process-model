@@ -196,7 +196,7 @@ def _check_file(blueprint: Mapping, problems: _Problems) -> None:
     writes the output: `output.location`, or, without it, a file named after `name`."""
     if "application" not in blueprint:
         problems.add("application", f"missing: it should be {APPLICATION!r}")
-    output, name = blueprint.get("output") or None, blueprint.get("name")  # empty: as if left out
+    output, name = _output(blueprint), blueprint.get("name")
     if output is not None:
         if not isinstance(output, Mapping) or not isinstance(output.get("location"), str):
             problems.add("output", "should have a location: the NetCDF file to write")
@@ -206,9 +206,15 @@ def _check_file(blueprint: Mapping, problems: _Problems) -> None:
         problems.add("name", f"{name!r} can't name the output file; give output.location")
 
 
+def _output(blueprint: Mapping):
+    """The blueprint's `output` section; None if it has none, or it is empty."""
+    output = blueprint.get("output")
+    return None if output is None or output == {} else output
+
+
 def _output_path(blueprint: Mapping, path: Path) -> Path:
     """Where the command line writes the output of the blueprint at `path`."""
-    output, name = blueprint.get("output") or None, blueprint.get("name")
+    output, name = _output(blueprint), blueprint.get("name")
     if output is not None:
         return path.parent / output["location"]
     return path.parent / f"{path.stem if name is None else name}.nc"
