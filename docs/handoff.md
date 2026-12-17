@@ -797,13 +797,14 @@ movie's run exactly. Copy one and edit it to make a new run. The output is NetCD
 variable's `units` says which.
 
 Before it runs anything, the command checks the whole blueprint and lists every problem under the key it is at, such as
-`run.windd: not an argument of CarbonateColumnModel.run; did you mean 'wind'?`. It finds misspelled entries, doses off the time step,
-a `days` that isn't a whole number of steps, blank mineral constants, a changed input file, an engine whose package isn't installed,
-and numbers that YAML reads as text: it reads `975e-6` as text, so write `9.75e-4`. From Python, `check_blueprint(blueprint, folder)`
+`run.windd: not an argument of CarbonateColumnModel.run; did you mean 'wind'?`. It finds misspelled entries, doses off the time
+step or outside the column, unknown reagents, a `days` that isn't a whole number of steps, blank mineral constants, a changed input
+file, an engine whose package isn't installed, and numbers that YAML reads as text: it reads `975e-6` as text, so write `9.75e-4`.
+It doesn't run the model, so a run can still fail in ways only a run shows. From Python, `check_blueprint(blueprint, folder)`
 returns that list and runs nothing, and `simulate(blueprint, folder)` returns the run's Dataset without writing it.
 
-C-Star can run the same file, as an experimental application. It clones the model at `code.commit`, checks the blueprint before its
-job queues, runs it with `simulate`, and writes the output into its own step directory, so it ignores `output`. The model ignores
+C-Star is getting an experimental application to run the same file. It is to clone the model at `code.commit`, check the blueprint
+before its job queues, run it with `simulate`, and write the output into its own step directory, so it ignores `output`. The model ignores
 C-Star's own top-level keys, `C_STAR_KEYS` in `blueprint.py` (`schema_version`, `state`, `baseline` and others). Keep every file path
 under a `location` key: C-Star resolves those against the blueprint's folder, and no other.
 

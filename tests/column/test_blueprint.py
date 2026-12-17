@@ -14,6 +14,7 @@ from carbonate_process_model.blueprint import (
     API_VERSION, C_STAR_KEYS, build, check_blueprint, main, read_blueprint, run_blueprint, simulate,
 )
 from carbonate_process_model.box import CarbonateBoxModel, Dose
+from carbonate_process_model.chemistry.base import REAGENTS
 from carbonate_process_model.column import CarbonateColumnModel
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.coupling import ParticlePopulation, SizeDistribution, SizeResolvedParticles
@@ -208,7 +209,8 @@ MISTAKES = {
     "empty overrides": (_set("particles.populations.brucite.overrides", yaml.safe_load("overrides:")["overrides"]),
                         "particles.populations.brucite", "['roughness'] are blank"),  # empty: none, so roughness is blank
     "xi: 99": (_set("water_column.xi", 99), "water_column", "has xi_rho 3, eta_rho 3, time 1"),
-    "wrong file_hash": (_set("water_column.file_hash", "0" * 64), "water_column.file_hash", "its sha256 is 8d2aaa"),
+    "wrong file_hash": (_set("water_column.file_hash", "0" * 64), "water_column.file_hash",
+                        "is not the file this blueprint was written with"),
     "missing engine package": (_no_phreeqpython, "engine", "pip install 'carbonate-process-model[phreeqc]'"),
 }
 
@@ -250,6 +252,13 @@ def test_check_lists_every_problem(blueprint):
     (BOX_EXAMPLE, _set("box.forcing", {"location": "wind.csv"}), "box.forcing", "comes from the forcing section"),
     (EXAMPLE, _set("water_column", ...), "run", "run() needs ['dic0', 'alk', 'temp', 'sal']"),
     (EXAMPLE, _set("run.output_every", 1000.0), "run.output_every", "not a whole number of steps"),
+    # and mistakes the run would meet only when a dose comes, or at its first step
+    (EXAMPLE, _set("doses.second.depth_range", [0.0, 90.0]), "doses.second.depth_range", "must lie within the column, 0 to 80 m"),
+    (BOX_EXAMPLE, _set("doses.slurry", {"start_hour": 1, "reagent": "MgOH2", "moles_per_kg": 1e-4}),
+     "doses.slurry.reagent", "unknown reagent 'MgOH2'"),
+    (BOX_EXAMPLE, _set("doses.slurry.particles.gsd", 0.8), "doses.slurry.particles", "gsd >= 1"),
+    (BOX_EXAMPLE, _set("run.atm_co2", yaml.safe_load("atm_co2:")["atm_co2"]), "run.atm_co2", "empty"),
+    (BOX_EXAMPLE, _set("run.days", 0), "run.days", "a run needs more than 0"),
 ])
 def test_check_finds_what_run_refuses_at_its_start(example, change, key, says):
     blueprint = read_blueprint(example)
@@ -258,12 +267,31 @@ def test_check_finds_what_run_refuses_at_its_start(example, change, key, says):
     assert len(problems) == 1 and problems[0].startswith(f"{key}: ") and says in problems[0], problems
 
 
-@pytest.mark.parametrize("text, write", [("975e-6", "9.75e-4"), ("2.0e4", "2.0e+4"), ("1e3", "1.0e+3"), ("7", "7")])
+def test_a_reagent_phreeqc_knows_needs_no_alk_equiv():
+    pytest.importorskip("phreeqpython")
+    blueprint = read_blueprint(BOX_EXAMPLE)
+    blueprint["engine"]["name"] = "phreeqc"
+    blueprint["doses"]["slurry"] = {"start_hour": 1, "reagent": "KOH", "moles_per_kg": 1e-4}
+    assert "KOH" not in REAGENTS
+    assert check_blueprint(blueprint, BOX_EXAMPLE.parent) == []
+
+
+@pytest.mark.parametrize("text, write", [("975e-6", "9.75e-4"), ("2.0e4", "2.0e+4"), ("1e3", "1.0e+3"), ("7", "7"),
+                                         ("0.0000002", "2.0e-7"), ("36.1", "36.1")])
 def test_numbers_yaml_reads_as_text_are_refused_with_one_it_reads(text, write):
     blueprint = read_blueprint(BOX_EXAMPLE)
     blueprint["run"]["wind"] = text
     assert check_blueprint(blueprint, BOX_EXAMPLE.parent) == [f"run.wind: {text} is text to YAML, not a number; write {write}"]
     assert yaml.safe_load(f"wind: {write}")["wind"] == float(text)
+    blueprint["run"]["wind"] = "1e400"
+    assert check_blueprint(blueprint, BOX_EXAMPLE.parent)[0] == "run.wind: 1e400 is text to YAML, and too large for a number"
+
+
+def test_names_that_look_like_numbers_are_names():
+    blueprint = read_blueprint(BOX_EXAMPLE)
+    blueprint["particles"]["populations"] = {"2": blueprint["particles"]["populations"]["brucite"]}
+    blueprint["doses"]["slurry"]["population"] = "2"
+    assert check_blueprint(blueprint, BOX_EXAMPLE.parent) == []
 
 
 def test_c_stars_keys_are_ignored(tmp_path):
@@ -302,6 +330,9 @@ def test_output_is_optional(tmp_path):
     del blueprint["name"]
     run_blueprint(_write(blueprint, tmp_path))
     assert (tmp_path / "b.nc").is_file()  # without a name, the blueprint file's
+    blueprint["output"] = None  # left empty: as if left out
+    run_blueprint(_write(blueprint, tmp_path))
+    assert (tmp_path / "b.nc").stat().st_mtime_ns > (tmp_path / f"{read_blueprint(BOX_EXAMPLE)['name']}.nc").stat().st_mtime_ns
     blueprint["name"] = "../elsewhere"
     with pytest.raises(ValueError, match="name: '../elsewhere' can't name the output file"):
         run_blueprint(_write(blueprint, tmp_path))
@@ -310,8 +341,10 @@ def test_output_is_optional(tmp_path):
 def test_the_command_line_lists_every_problem_and_runs_nothing(tmp_path, monkeypatch):
     blueprint = read_blueprint(BOX_EXAMPLE)
     blueprint["run"].update(windd=7.0, days=0.001)
+    blueprint.update(dosing={}, output={})
     _never_run(monkeypatch)
     with pytest.raises(SystemExit) as stopped:
         main([str(_write(blueprint, tmp_path))])
-    assert "run.windd: not an argument" in str(stopped.value.code) and "run.days: 0.001 days" in str(stopped.value.code)
+    for problem in ("output: should have a location", "dosing: not a section", "run.windd: not an argument", "run.days: 0.001 days"):
+        assert problem in str(stopped.value.code)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["b.yaml"]

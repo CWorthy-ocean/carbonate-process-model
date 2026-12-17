@@ -17,22 +17,24 @@ that object's own argument names and units:
                  single-size precipitation, which doesn't sink (optional; box only)
   run            the model's `run`
   output         `location`: the NetCDF file to write (optional: by default `<name>.nc` beside the
-                 blueprint, or the blueprint's own name with .nc if it has no `name`)
+                 blueprint, or the blueprint file's own name with .nc if it has no `name`)
 
 Paths are relative to the blueprint, and every one sits under a `location` key. `file_hash`
 (sha256, optional) stops the run if an input file isn't the one the blueprint was written with.
-An empty section or mapping (`overrides:` with nothing under it) counts as empty.
+An empty section or mapping (`overrides:` with nothing under it) counts as empty; any other entry
+left empty is refused unless None is what its argument takes by default.
 
 Before anything runs, `check_blueprint` lists every problem it finds, each naming its key: an
-entry the model doesn't take (`run.windd`), a dose off the time step, `days` (or a column's
-`output_every`) not a whole number of steps, a mineral constant left blank, an input file that
-changed, an engine whose package isn't installed, and a number YAML reads as text (it reads `975e-6`
-as text: write 9.75e-4). It builds the model to do so, but never steps it or writes a file.
-`run_blueprint` and the command line stop with that list if it isn't empty. The output keeps the
-blueprint's text in its attribute `blueprint`. A box's output has the columns of
-`CarbonateBoxModel.run` as variables along `time`.
+entry the model doesn't take (`run.windd`), a dose off the time step or outside the column, an
+unknown reagent, `days` (or a column's `output_every`) not a whole number of steps, a mineral
+constant left blank, an input file that changed, an engine whose package isn't installed, and a
+number YAML reads as text (it reads `975e-6` as text: write 9.75e-4). It builds the model to do so,
+but never steps it or writes a file, so what only a run shows (a solve that doesn't converge, say)
+can still stop one. `simulate`, `run_blueprint` and the command line stop with that list if it
+isn't empty. The output keeps the blueprint's text in its attribute `blueprint`. A box's output
+has the columns of `CarbonateBoxModel.run` as variables along `time`.
 
-C-Star, the CWorthy workflow tool, runs blueprints too, with one more set of top-level keys.
+C-Star, the CWorthy workflow tool, is to run blueprints too, with one more set of top-level keys.
 `application`, `name`, `description` and `code` are common to both; the keys in `C_STAR_KEYS` are
 C-Star's alone, and this module ignores them, as it does `code`: it runs the model that is installed,
 and warns if `code.commit` isn't set, but doesn't fetch that commit or check that it is the one
@@ -62,6 +64,7 @@ import yaml
 
 from . import __version__
 from .box import CarbonateBoxModel
+from .chemistry.base import REAGENTS
 from .column import CarbonateColumnModel
 from .coupling import ParticlePopulation, SizeDistribution, SizeResolvedParticles, particle_mineral
 from .doses import Dose, divides, schedule_doses
@@ -85,13 +88,19 @@ ENGINES = {
     "pyco2sys": ("pyco2sys_backend", "PyCO2SYSSolver"), "phreeqc": ("phreeqc_backend", "PhreeqcSolver"),
     "pytzer": ("pytzer_backend", "PytzerSolver"), "marchemspec": ("marchemspec_backend", "MarChemSpecSolver"),
 }
+#: engines that react reagents beyond `REAGENTS` without `alk_equiv` (PHREEQC: any reactant its database has)
+_ANY_REAGENT = frozenset({"phreeqc"})
 _MODELS = {"box": CarbonateBoxModel, "column": CarbonateColumnModel}
+#: model -> the section only the other model has
+_NOT_FOR = {"box": "water_column", "column": "minerals"}
 #: the model's sections, in the order they are built; then the other top-level keys a blueprint may have
 _SECTIONS = ("engine", "box", "column", "particles", "minerals", "forcing", "water_column", "doses", "run")
 _OTHER_KEYS = ("application", "name", "description", "code", "output")
 _SECONDS_PER_DAY = 86400.0
 #: a number as text, as YAML leaves `975e-6` (no decimal point) or `2.0e4` (no sign on the exponent)
 _NUMBER = re.compile(r"[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?")
+#: entries whose values are text even when they look like numbers
+_TEXT_ENTRIES = frozenset({"location", "file_hash", "name", "reagent", "mineral", "population"})
 
 #: units of the box's output; `_box_dataset` adds those of each mineral and particle population
 _BOX_UNITS = {
@@ -145,16 +154,20 @@ class _Problems:
 def read_blueprint(path: str | Path) -> dict:
     """The blueprint's contents, with its top level checked: its sections, `application`, and the
     file its output goes to. C-Star's keys (`C_STAR_KEYS`) are let through and not used."""
+    blueprint = _load(path)
+    problems = _Problems(collect=True)
+    _model_section(blueprint, problems)
+    _check_file(blueprint, problems)
+    if problems.found:
+        raise BlueprintError(problems.found)
+    return blueprint
+
+
+def _load(path: str | Path) -> dict:
+    """The YAML file at `path`, which must hold a mapping."""
     blueprint = yaml.safe_load(Path(path).read_text())
     if not isinstance(blueprint, dict):
         raise ValueError(f"{path!s} is not a blueprint.")
-    problems = _Problems(collect=True)
-    _model_section(blueprint, problems)
-    if "application" not in blueprint:
-        problems.add("application", f"missing: it should be {APPLICATION!r}")
-    _check_output(blueprint, problems)
-    if problems.found:
-        raise BlueprintError(problems.found)
     return blueprint
 
 
@@ -174,31 +187,33 @@ def _model_section(blueprint: Mapping, problems: _Problems) -> str | None:
     if len(found) != 1:
         problems.add(None, f"a blueprint needs either a box or a column section; this one has {' and '.join(found) or 'neither'}.")
         return None
-    other = {"box": "water_column", "column": "minerals"}[found[0]]
+    other = _NOT_FOR[found[0]]
     if blueprint.get(other):
         problems.add(other, f"a {found[0]} can't use this section.")
     return found[0]
 
 
-def _check_output(blueprint: Mapping, problems: _Problems) -> None:
-    """The command line's `output`: a `location`; or, without it, a `name` that can name the file."""
-    if "output" in blueprint:
-        output = blueprint["output"]
+def _check_file(blueprint: Mapping, problems: _Problems) -> None:
+    """What only a blueprint run from its file needs: `application`, and where the command line
+    writes the output: `output.location`, or, without it, a file named after `name`."""
+    if "application" not in blueprint:
+        problems.add("application", f"missing: it should be {APPLICATION!r}")
+    output, name = blueprint.get("output"), blueprint.get("name")
+    if output is not None:
         if not isinstance(output, Mapping) or not isinstance(output.get("location"), str):
             problems.add("output", "should have a location: the NetCDF file to write")
         elif set(output) != {"location"}:
             problems.add("output", f"has only a location, not {sorted(set(output) - {'location'})}")
-    elif "name" in blueprint:
-        name = blueprint["name"]
-        if not isinstance(name, str) or name in ("", ".", "..") or Path(name).name != name:
-            problems.add("name", f"{name!r} can't name the output file; give output.location")
+    elif name is not None and (str(name) in ("", ".", "..") or Path(str(name)).name != str(name)):
+        problems.add("name", f"{name!r} can't name the output file; give output.location")
 
 
 def _output_path(blueprint: Mapping, path: Path) -> Path:
     """Where the command line writes the output of the blueprint at `path`."""
-    if "output" in blueprint:
-        return path.parent / blueprint["output"]["location"]
-    return path.parent / f"{blueprint.get('name') or path.stem}.nc"
+    output, name = blueprint.get("output"), blueprint.get("name")
+    if output is not None:
+        return path.parent / output["location"]
+    return path.parent / f"{path.stem if name is None else name}.nc"
 
 
 def _sha256(path: Path) -> str:
@@ -238,13 +253,17 @@ def _mapping(value, key: str, problems: _Problems) -> dict | None:
     return None
 
 
-def _yaml_number(text: str) -> str:
-    """The number `text` written so that YAML reads it as one: a decimal point, and a sign on any exponent."""
+def _yaml_number(text: str) -> str | None:
+    """The number `text` written so that YAML reads it as one: a decimal point, and a sign on any
+    exponent (9.75e-4, 2.0e+4); None if it is too large for a float."""
     if re.fullmatch(r"[-+]?\d+", text):
         return str(int(text))
-    if "e" not in text.lower():
-        return repr(float(text))
-    mantissa, exponent = f"{float(text):.15e}".split("e")
+    number = float(text)
+    if not math.isfinite(number):
+        return None
+    if "e" not in text.lower() and "e" not in repr(number):  # written plainly, and YAML reads repr's form
+        return repr(number)
+    mantissa, exponent = f"{number:.15e}".split("e")
     mantissa = mantissa.rstrip("0")
     return f"{mantissa}{'0' if mantissa.endswith('.') else ''}e{int(exponent):+d}"
 
@@ -253,12 +272,14 @@ def _numbers_from_text(value, key: str, problems: _Problems):
     """A copy of `value` (a section's contents) with each number that YAML read as text recorded,
     then made a number so that the checks after this one can go on."""
     if isinstance(value, Mapping):
-        return {k: v if k in ("location", "file_hash") else _numbers_from_text(v, f"{key}.{k}", problems)
-                for k, v in value.items()}
+        return {k: v if k in _TEXT_ENTRIES else _numbers_from_text(v, f"{key}.{k}", problems) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_numbers_from_text(v, f"{key}[{i}]", problems) for i, v in enumerate(value)]
     if isinstance(value, str) and _NUMBER.fullmatch(value.strip()):
         number = _yaml_number(value.strip())
+        if number is None:
+            problems.add(key, f"{value} is text to YAML, and too large for a number", TypeError)
+            return value
         problems.add(key, f"{value} is text to YAML, not a number; write {number}", TypeError)
         return yaml.safe_load(number)
     return value
@@ -277,9 +298,13 @@ def _check_arguments(target, arguments: Mapping, key: str, problems: _Problems, 
     takes_any = any(p.kind is p.VAR_KEYWORD for p in parameters.values())
     owner = getattr(target, "__qualname__", repr(target))
     before = len(problems.found)
-    for name in arguments:
+    for name, value in arguments.items():
         if name in supplied and name in named:
             problems.add(f"{key}.{name}", f"comes from {supplied[name]}; don't set it here", TypeError)
+        elif name in named and value is None and parameters[name].default is not None:
+            problems.add(f"{key}.{name}", "empty: give a value" +
+                         ("" if parameters[name].default is inspect.Parameter.empty else ", or leave it out for the default"),
+                         TypeError)
         elif name not in named and not takes_any:
             close = difflib.get_close_matches(str(name), [n for n in named if n not in supplied], n=1)
             problems.add(f"{key}.{name}", f"not an argument of {owner}" + (f"; did you mean {close[0]!r}?" if close else ""),
@@ -357,17 +382,17 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
     folder = Path(folder)
     b = {}
     for name in _SECTIONS:
-        if name in ("box", "column") and name != kind or name == {"box": "water_column", "column": "minerals"}[kind]:
+        if name in _MODELS and name != kind or name == _NOT_FOR[kind]:
             continue
         b[name] = _mapping(_numbers_from_text(blueprint.get(name), name, problems), name, problems) or {}
     parts, ok = {}, True  # ok: every part was made, so the model can be
 
     solver = None
-    name = b["engine"].pop("name", None)
-    if name not in ENGINES:
-        problems.add("engine.name", ("missing" if name is None else f"unknown engine {name!r}") + f"; known: {sorted(ENGINES)}.")
+    engine = b["engine"].pop("name", None)
+    if engine not in ENGINES:
+        problems.add("engine.name", ("missing" if engine is None else f"unknown engine {engine!r}") + f"; known: {sorted(ENGINES)}.")
     else:
-        module, solver_class = ENGINES[name]
+        module, solver_class = ENGINES[engine]
         solver_class = problems.attempt("engine", lambda: getattr(importlib.import_module(f".chemistry.{module}", __package__),
                                                                   solver_class))
         if solver_class is not None and _check_arguments(solver_class, b["engine"], "engine", problems):
@@ -396,13 +421,18 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
             minerals.append(None if values is None else problems.attempt(f"minerals.{mineral}", mineral_kinetics, mineral, **values))
         parts["minerals"] = minerals
         ok = ok and None not in minerals
-    for name, load in (("forcing", load_forcing), ("water_column", load_roms_column)):
-        if b.get(name):
-            path = _input(b[name], name, folder, problems)
-            if _check_arguments(load, b[name], name, problems, {"path": f"{name}.location"}) and path is not None:
-                parts[name] = problems.attempt(name, load, path, **b[name])
-            ok = ok and parts.get(name) is not None
+    for section, load in (("forcing", load_forcing), ("water_column", load_roms_column)):
+        if b.get(section):
+            path = _input(b[section], section, folder, problems)
+            if _check_arguments(load, b[section], section, problems, {"path": f"{section}.location"}) and path is not None:
+                parts[section] = problems.attempt(section, load, path, **b[section])
+            ok = ok and parts.get(section) is not None
     doses = {label: _dose(spec, f"doses.{label}", kind, problems) for label, spec in b["doses"].items()}
+    for label, dose in doses.items():  # what the engine's dose needs to know the reagent (see Solver.dose)
+        if (dose is not None and dose.particles is None and dose.reagent not in REAGENTS and dose.alk_equiv is None
+                and engine not in _ANY_REAGENT):
+            problems.add(f"doses.{label}.reagent", f"unknown reagent {dose.reagent!r}; known reagents are "
+                         f"{sorted(REAGENTS)}. Another needs alk_equiv (and dic_equiv if it adds carbon)")
 
     model_class, model = _MODELS[kind], None
     sections = {"solver": "the engine section", **{part: f"the {part} section" for part in ("particles", "minerals", "forcing", "water_column")}}
@@ -410,6 +440,10 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
         model = problems.attempt(kind, model_class, solver, **b[kind], **parts)
     if model is not None and particles is not None:  # what each run starts with: the particles' size bins checked
         problems.attempt("particles", particles.reset, model.cell_depth if kind == "box" else model.dz)
+    if model is not None and kind == "column":  # the column refuses a dose outside it when the dose comes
+        for label, dose in doses.items():
+            if dose is not None and dose.depth_range is not None:
+                problems.attempt(f"doses.{label}.depth_range", model.dose_range, dose, model.mixed_layer_depth)
 
     # What `run` refuses before its first step: its arguments, the number of steps, the doses' steps,
     # the gas exchange and, for a column, the starting water (CarbonateColumnModel.run calls `_given`).
@@ -418,7 +452,9 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
     dt = model.dt if model is not None else b[kind].get("dt", _default(model_class, "dt"))
     if _is_number(dt) and dt > 0.0:
         days = run.get("days")
-        if _is_number(days) and not divides(dt, days * _SECONDS_PER_DAY):
+        if _is_number(days) and days <= 0.0:
+            problems.add("run.days", f"{days:g} days: a run needs more than 0")
+        elif _is_number(days) and not divides(dt, days * _SECONDS_PER_DAY):
             problems.add("run.days", f"{days:g} days is not a whole number of steps of dt={dt:g} s")
         elif days is not None and not _is_number(days):
             problems.add("run.days", f"should be a number of days, not {days!r}", TypeError)
@@ -443,19 +479,25 @@ def _assemble(blueprint: Mapping, folder: str | Path, problems: _Problems):
     return model, dict(run, doses=list(doses.values()))
 
 
+def _checked(blueprint: Mapping, folder: str | Path):
+    """The model, the arguments for its `run`, and every problem found (and then no model)."""
+    problems = _Problems(collect=True)
+    model, arguments = _assemble(blueprint, folder, problems)
+    return model, arguments, problems.found
+
+
 def check_blueprint(blueprint: Mapping, folder: str | Path) -> list[str]:
     """Every problem with `blueprint` (its contents, as `read_blueprint` returns them) that would stop
-    it running, each message naming its key, such as `run.windd` or `doses.slurry.moles_per_kg`; []
-    if it will run. `folder`: where its paths start. Builds the model to check it, but never steps it
-    or writes a file. C-Star's keys (`C_STAR_KEYS`), `code` and `output` are not checked."""
-    problems = _Problems(collect=True)
-    _assemble(blueprint, folder, problems)
-    return problems.found
+    it running and can be found without running it, each message naming its key, such as `run.windd`
+    or `doses.slurry.moles_per_kg`; [] if there are none. `folder`: where its paths start. Builds the
+    model to check it, but never steps it or writes a file. C-Star's keys (`C_STAR_KEYS`), `code` and
+    `output` are not checked, and `application` may be left out, though not set to another."""
+    return _checked(blueprint, folder)[2]
 
 
 def build(blueprint: Mapping, folder: str | Path) -> tuple[CarbonateBoxModel | CarbonateColumnModel, dict]:
     """The model, and the arguments for its `run`. `folder`: where the blueprint's paths start.
-    Raises at the first problem `check_blueprint` would list."""
+    Raises at the first problem `check_blueprint` would list, with the error of the part that refused."""
     return _assemble(blueprint, folder, _Problems(collect=False))
 
 
@@ -477,12 +519,8 @@ def _box_dataset(df: pd.DataFrame, model: CarbonateBoxModel) -> xr.Dataset:
     return ds
 
 
-def simulate(blueprint: Mapping, folder: str | Path) -> xr.Dataset:
-    """Run `blueprint`; returns its output, a box's as a Dataset along `time`, with the blueprint's
-    `name` in the attributes. Reads its input files, and writes nothing: callers add the blueprint's
-    text (attribute `blueprint`) and write the file. Raises at the first problem; `check_blueprint`
-    lists them all."""
-    model, arguments = build(blueprint, folder)
+def _results(model, arguments: dict, blueprint: Mapping) -> xr.Dataset:
+    """The model's run: a box's as a Dataset along `time`, with the blueprint's `name` in the attributes."""
     ds = model.run(**arguments)
     if isinstance(model, CarbonateBoxModel):
         ds = _box_dataset(ds, model)
@@ -490,18 +528,32 @@ def simulate(blueprint: Mapping, folder: str | Path) -> xr.Dataset:
     return ds
 
 
-def run_blueprint(path: str | Path, write: bool = True) -> xr.Dataset:
-    """Run the blueprint at `path`; returns its output, and writes it to `output.location` (by
-    default `<name>.nc` beside the blueprint) unless `write` is False. Raises BlueprintError with
-    every problem `check_blueprint` finds before running anything."""
-    path = Path(path)
-    blueprint = read_blueprint(path)
-    if not (blueprint.get("code") or {}).get("commit"):
-        warnings.warn("the blueprint has no code.commit, so it doesn't say which version of the model it needs.", stacklevel=2)
-    problems = check_blueprint(blueprint, path.parent)
+def simulate(blueprint: Mapping, folder: str | Path) -> xr.Dataset:
+    """Run `blueprint`; returns its output, a box's as a Dataset along `time`, with the blueprint's
+    `name` in the attributes. Raises BlueprintError with every problem `check_blueprint` finds before
+    it runs anything. Reads the input files and writes nothing: callers add the blueprint's text
+    (attribute `blueprint`) and write the file."""
+    model, arguments, problems = _checked(blueprint, folder)
     if problems:
         raise BlueprintError(problems)
-    ds = simulate(blueprint, path.parent)
+    return _results(model, arguments, blueprint)
+
+
+def run_blueprint(path: str | Path, write: bool = True) -> xr.Dataset:
+    """Run the blueprint at `path`; returns its output, and writes it to `output.location` (by
+    default `<name>.nc` beside the blueprint) unless `write` is False. Before running anything,
+    raises BlueprintError with every problem: those `read_blueprint` and `check_blueprint` find.
+    Its checks and run are `simulate`'s, so the input files are read and hashed once."""
+    path = Path(path)
+    blueprint = _load(path)
+    if not (blueprint.get("code") or {}).get("commit"):
+        warnings.warn("the blueprint has no code.commit, so it doesn't say which version of the model it needs.", stacklevel=2)
+    problems = _Problems(collect=True)
+    _check_file(blueprint, problems)
+    model, arguments, found = _checked(blueprint, path.parent)  # includes read_blueprint's other checks
+    if problems.found or found:
+        raise BlueprintError(problems.found + found)
+    ds = _results(model, arguments, blueprint)
     ds.attrs["blueprint"] = path.read_text()
     if write:
         output = _output_path(blueprint, path)
@@ -518,7 +570,7 @@ def main(argv: list[str] | None = None):
         run_blueprint(path)
     except BlueprintError as error:
         sys.exit(f"{path}: {error}")
-    blueprint = read_blueprint(path)
+    blueprint = _load(path)
     print(f"ran {blueprint['run']['days']:g} days; wrote {_output_path(blueprint, path)}")
 
 

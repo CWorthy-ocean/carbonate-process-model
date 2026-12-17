@@ -53,6 +53,10 @@ class SizeDistribution:
     median_radius: float
     gsd: float
 
+    def __post_init__(self):
+        if not (math.isfinite(self.median_radius) and math.isfinite(self.gsd) and self.median_radius > 0.0 and self.gsd >= 1.0):
+            raise ValueError(f"a size distribution needs median_radius > 0 and gsd >= 1, not {self.median_radius}, {self.gsd}.")
+
 
 @dataclass(frozen=True)
 class ParticlePopulation:

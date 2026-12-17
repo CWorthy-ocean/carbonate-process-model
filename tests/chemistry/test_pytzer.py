@@ -1,5 +1,7 @@
 """Tests for PytzerSolver (skipped when the optional `pytzer` extra isn't installed)."""
 
+import importlib.util
+
 import pytest
 
 pytest.importorskip("pytzer")
@@ -10,6 +12,11 @@ from carbonate_process_model.chemistry.base import seawater_mol_kg
 from carbonate_process_model.chemistry.phreeqc_backend import PhreeqcSolver
 from carbonate_process_model.chemistry.pyco2sys_backend import PyCO2SYSSolver
 from carbonate_process_model.chemistry.pytzer_backend import PytzerSolver
+
+needs_phreeqc = pytest.mark.skipif(
+    importlib.util.find_spec("phreeqpython") is None,
+    reason="needs phreeqpython: pip install 'carbonate-process-model[phreeqc]'",
+)
 
 _RHO_SW = 4.1 / 3.996
 _SW35 = seawater_mol_kg(35.0)  # S=35 reference composition, mol/kg seawater
@@ -67,6 +74,7 @@ def test_pytzer_is_registered_and_runs_in_the_box_model(pytzer_solver):
 @pytest.mark.parametrize("reagent, alk_eq, dic_mol", [
     ("NaOH", 1, 0), ("Portlandite", 2, 0), ("Brucite", 2, 0), ("CaCO3", 2, 1), ("NaHCO3", 1, 1),
 ])
+@needs_phreeqc
 def test_pytzer_dose_matches_phreeqc_reaction(pytzer_solver, reagent, alk_eq, dic_mol):
     """Adding a reagent to Pytzer's totals gives exact post-dose ALK/DIC and
     lands within ~0.01 pH of PHREEQC's REACTION -- two independent Pitzer
