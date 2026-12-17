@@ -11,7 +11,7 @@ import xarray as xr
 import yaml
 
 from carbonate_process_model.blueprint import (
-    API_VERSION, C_STAR_KEYS, build, check_blueprint, main, read_blueprint, run_blueprint, simulate,
+    API_VERSION, C_STAR_KEYS, BlueprintError, build, check_blueprint, main, read_blueprint, run_blueprint, simulate,
 )
 from carbonate_process_model.box import CarbonateBoxModel, Dose
 from carbonate_process_model.chemistry.base import REAGENTS
@@ -327,6 +327,16 @@ def test_simulate_gives_what_run_blueprint_writes(example, days, tmp_path):
     xr.testing.assert_identical(ds, written)
     assert {p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")} == {  # simulate wrote nothing
         "b.yaml", "output", blueprint["output"]["location"]}
+
+
+def test_simulate_lists_every_problem_and_runs_nothing(blueprint, monkeypatch):
+    blueprint["water_column"]["location"] = str(WATER)
+    for mistake in ("run.windd", "days: 3.01"):
+        MISTAKES[mistake][0](blueprint, None)
+    _never_run(monkeypatch)
+    with pytest.raises(BlueprintError) as stopped:
+        simulate(blueprint, EXAMPLE.parent)
+    assert [p.split(":")[0] for p in stopped.value.problems] == ["run.windd", "run.days"]
 
 
 def test_output_is_optional(tmp_path):
