@@ -1,14 +1,20 @@
-"""A blueprint runs the column or the box model, and the examples reproduce the runs they describe."""
+"""A blueprint runs the column or the box model, and the examples reproduce the runs they describe;
+check_blueprint finds what would stop a run, without running it."""
 
+import functools
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+import xarray as xr
 import yaml
 
-from carbonate_process_model.blueprint import build, read_blueprint, run_blueprint
+from carbonate_process_model.blueprint import (
+    API_VERSION, C_STAR_KEYS, build, check_blueprint, main, read_blueprint, run_blueprint, simulate,
+)
 from carbonate_process_model.box import CarbonateBoxModel, Dose
+from carbonate_process_model.column import CarbonateColumnModel
 from carbonate_process_model.chemistry.kei_co2_python import KeiCO2PythonSolver
 from carbonate_process_model.coupling import ParticlePopulation, SizeDistribution, SizeResolvedParticles
 from carbonate_process_model.kinetics import mineral_kinetics
@@ -16,6 +22,7 @@ from carbonate_process_model.kinetics import mineral_kinetics
 EXAMPLES = Path(__file__).parents[2] / "examples"
 EXAMPLE = EXAMPLES / "blueprint" / "brucite_slurry_column.yaml"
 BOX_EXAMPLE = EXAMPLES / "blueprint" / "brucite_slurry_box.yaml"
+WATER = (EXAMPLES / "water_column" / "synthetic_roms_marbl.nc").resolve()
 
 
 @pytest.fixture
@@ -61,9 +68,8 @@ def test_run_blueprint_writes_its_output(blueprint, tmp_path):
 @pytest.mark.parametrize("section", ["engine", "column", "run", "water_column", "particles"])
 def test_unknown_entries_are_refused(blueprint, section):
     blueprint[section]["no_such_thing"] = 1
-    with pytest.raises(TypeError):
-        model, arguments = build(blueprint, EXAMPLE.parent)
-        model.run(**arguments)
+    with pytest.raises(TypeError, match=f"{section}.no_such_thing"):
+        build(blueprint, EXAMPLE.parent)
 
 
 def test_unknown_sections_and_changed_inputs_are_refused(blueprint, tmp_path):
@@ -143,3 +149,169 @@ def test_a_blueprint_is_for_one_model(blueprint, tmp_path):
         (tmp_path / "b.yaml").write_text(yaml.safe_dump(bad))
         with pytest.raises(ValueError, match=match):
             read_blueprint(tmp_path / "b.yaml")
+
+
+def _write(blueprint, folder):
+    """`blueprint` written to `folder`/b.yaml, its water-column file found from there; returns the path."""
+    if "water_column" in blueprint:
+        blueprint["water_column"]["location"] = str(WATER)
+    (folder / "b.yaml").write_text(yaml.safe_dump(blueprint, sort_keys=False))  # in order, as populations are
+    return folder / "b.yaml"
+
+
+def _files(*folders):
+    """Every file under `folders`, with its size and modification time."""
+    return {(p, p.stat().st_size, p.stat().st_mtime_ns) for folder in folders for p in folder.rglob("*")}
+
+
+def _never_run(monkeypatch):
+    """Make stepping either model fail the test (keeping `run`'s signature, which the check reads)."""
+    for model in (CarbonateBoxModel, CarbonateColumnModel):
+        @functools.wraps(model.run)
+        def run(*args, **kwargs):
+            raise AssertionError("check_blueprint stepped the model")
+        monkeypatch.setattr(model, "run", run)
+
+
+def _set(entry, value):
+    """A change to a blueprint: `entry` ("doses.second.start_hour") set to `value`, or removed if value is ...."""
+    *path, last = entry.split(".")
+
+    def change(blueprint, monkeypatch):
+        section = functools.reduce(lambda mapping, key: mapping[key], path, blueprint)
+        if value is ...:
+            del section[last]
+        else:
+            section[last] = value
+    return change
+
+
+def _no_phreeqpython(blueprint, monkeypatch):
+    monkeypatch.setitem(sys.modules, "phreeqpython", None)  # as if not installed, even where it is
+    blueprint["engine"]["name"] = "phreeqc"
+
+
+def _rename_n_layers(blueprint, monkeypatch):
+    blueprint["column"]["n_layer"] = blueprint["column"].pop("n_layers")
+
+
+#: mistake -> (change to the column example, the key the problem names, what it says)
+MISTAKES = {
+    "run.windd": (_set("run.windd", 7.0), "run.windd", "did you mean 'wind'"),
+    "start_hour: 36.1": (_set("doses.second.start_hour", 36.1), "doses.second", "dt=900"),
+    "days: 3.01": (_set("run.days", 3.01), "run.days", "not a whole number of steps"),
+    "moles_per_kg: 975e-6": (_set("doses.second.moles_per_kg", yaml.safe_load("x: 975e-6")["x"]),
+                             "doses.second.moles_per_kg", "write 9.75e-4"),
+    "n_layer": (_rename_n_layers, "column.n_layer", "did you mean 'n_layers'"),
+    "no roughness": (_set("particles.populations.brucite.overrides.roughness", ...),
+                     "particles.populations.brucite", "['roughness'] are blank"),
+    "empty overrides": (_set("particles.populations.brucite.overrides", yaml.safe_load("overrides:")["overrides"]),
+                        "particles.populations.brucite", "['roughness'] are blank"),  # empty: none, so roughness is blank
+    "xi: 99": (_set("water_column.xi", 99), "water_column", "has xi_rho 3, eta_rho 3, time 1"),
+    "wrong file_hash": (_set("water_column.file_hash", "0" * 64), "water_column.file_hash", "its sha256 is 8d2aaa"),
+    "missing engine package": (_no_phreeqpython, "engine", "pip install 'carbonate-process-model[phreeqc]'"),
+}
+
+
+@pytest.mark.parametrize("mistake", MISTAKES)
+def test_check_finds_each_mistake_without_running_or_writing(mistake, blueprint, tmp_path, monkeypatch):
+    change, key, says = MISTAKES[mistake]
+    blueprint["water_column"]["location"] = str(WATER)
+    change(blueprint, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    _never_run(monkeypatch)
+    before = _files(tmp_path, EXAMPLES / "blueprint", WATER.parent)
+    problems = check_blueprint(blueprint, tmp_path)
+    assert len(problems) == 1 and problems[0].startswith(f"{key}: ") and says in problems[0], problems
+    assert _files(tmp_path, EXAMPLES / "blueprint", WATER.parent) == before
+
+
+@pytest.mark.parametrize("example", [BOX_EXAMPLE, EXAMPLE])
+def test_the_examples_have_no_problems(example):
+    assert check_blueprint(read_blueprint(example), example.parent) == []
+
+
+def test_check_lists_every_problem(blueprint):
+    for mistake in ("run.windd", "days: 3.01", "no roughness", "moles_per_kg: 975e-6"):
+        MISTAKES[mistake][0](blueprint, None)
+    problems = check_blueprint(blueprint, EXAMPLE.parent)
+    assert sorted(p.split(":")[0] for p in problems) == [
+        "doses.second.moles_per_kg", "particles.populations.brucite", "run.days", "run.windd"]
+
+
+#: mistakes that `run` refuses at its start
+@pytest.mark.parametrize("example, change, key, says", [
+    (BOX_EXAMPLE, _set("doses.slurry.depth_range", [0.0, 4.0]), "doses.slurry.depth_range", "the box has no depth"),
+    (BOX_EXAMPLE, _set("run.piston_model", "wanninkhof"), "run.piston_model", "unknown piston_model"),
+    (BOX_EXAMPLE, _set("particles", ...), "doses.slurry", "the model has no particles"),
+    (BOX_EXAMPLE, _set("doses.slurry.population", "calcite"), "doses.slurry", "no single particle population"),
+    (BOX_EXAMPLE, _set("particles.populations.brucite.nucleation",  # a seed radius outside the size bins
+                       {"omega_c": 2.0, "steepness": 1.0, "n_seed": 1e6, "r_seed": 1e-3}), "particles", "seed radius"),
+    (BOX_EXAMPLE, _set("box.forcing", {"location": "wind.csv"}), "box.forcing", "comes from the forcing section"),
+    (EXAMPLE, _set("water_column", ...), "run", "run() needs ['dic0', 'alk', 'temp', 'sal']"),
+    (EXAMPLE, _set("run.output_every", 1000.0), "run.output_every", "not a whole number of steps"),
+])
+def test_check_finds_what_run_refuses_at_its_start(example, change, key, says):
+    blueprint = read_blueprint(example)
+    change(blueprint, None)
+    problems = check_blueprint(blueprint, example.parent)
+    assert len(problems) == 1 and problems[0].startswith(f"{key}: ") and says in problems[0], problems
+
+
+@pytest.mark.parametrize("text, write", [("975e-6", "9.75e-4"), ("2.0e4", "2.0e+4"), ("1e3", "1.0e+3"), ("7", "7")])
+def test_numbers_yaml_reads_as_text_are_refused_with_one_it_reads(text, write):
+    blueprint = read_blueprint(BOX_EXAMPLE)
+    blueprint["run"]["wind"] = text
+    assert check_blueprint(blueprint, BOX_EXAMPLE.parent) == [f"run.wind: {text} is text to YAML, not a number; write {write}"]
+    assert yaml.safe_load(f"wind: {write}")["wind"] == float(text)
+
+
+def test_c_stars_keys_are_ignored(tmp_path):
+    assert API_VERSION == 1
+    assert C_STAR_KEYS == {"schema_version", "state", "working_dir", "provenance", "baseline", "$schema"}
+    blueprint = read_blueprint(BOX_EXAMPLE)
+    blueprint["run"]["days"] = 1 / 24
+    blueprint.update({"schema_version": "1.0.0", "state": "draft", "baseline": True,
+                      "$schema": "https://example.org/carbonate_process_model.schema.json"})
+    assert check_blueprint(blueprint, BOX_EXAMPLE.parent) == []
+    ds = run_blueprint(_write(blueprint, tmp_path))
+    assert ds.sizes["time"] == 4
+
+
+@pytest.mark.parametrize("example, days", [(BOX_EXAMPLE, 0.25), (EXAMPLE, 1 / 24)])
+def test_simulate_gives_what_run_blueprint_writes(example, days, tmp_path):
+    blueprint = read_blueprint(example)
+    blueprint["run"]["days"] = days
+    run_blueprint(_write(blueprint, tmp_path))
+    with xr.open_dataset(tmp_path / blueprint["output"]["location"]) as written:
+        written = written.load()
+    assert yaml.safe_load(written.attrs.pop("blueprint")) == blueprint
+    ds = simulate(blueprint, tmp_path)
+    assert "blueprint" not in ds.attrs and ds.attrs["name"] == blueprint["name"]
+    xr.testing.assert_identical(ds, written)
+    assert {p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")} == {  # simulate wrote nothing
+        "b.yaml", "output", blueprint["output"]["location"]}
+
+
+def test_output_is_optional(tmp_path):
+    blueprint = read_blueprint(BOX_EXAMPLE)
+    blueprint["run"]["days"] = 1 / 24
+    del blueprint["output"]
+    run_blueprint(_write(blueprint, tmp_path))
+    assert (tmp_path / f"{blueprint['name']}.nc").is_file()  # beside the blueprint, named after it
+    del blueprint["name"]
+    run_blueprint(_write(blueprint, tmp_path))
+    assert (tmp_path / "b.nc").is_file()  # without a name, the blueprint file's
+    blueprint["name"] = "../elsewhere"
+    with pytest.raises(ValueError, match="name: '../elsewhere' can't name the output file"):
+        run_blueprint(_write(blueprint, tmp_path))
+
+
+def test_the_command_line_lists_every_problem_and_runs_nothing(tmp_path, monkeypatch):
+    blueprint = read_blueprint(BOX_EXAMPLE)
+    blueprint["run"].update(windd=7.0, days=0.001)
+    _never_run(monkeypatch)
+    with pytest.raises(SystemExit) as stopped:
+        main([str(_write(blueprint, tmp_path))])
+    assert "run.windd: not an argument" in str(stopped.value.code) and "run.days: 0.001 days" in str(stopped.value.code)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["b.yaml"]

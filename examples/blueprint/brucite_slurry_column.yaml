@@ -4,8 +4,12 @@
 #     python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_column.yaml
 #
 # It holds C-Star's common fields, a code block that pins the model, and one section per model
-# object, written with the model's own argument names and units. Paths are relative to this file.
-# What isn't set here (mineral rates, for one) is the pinned model's default.
+# object, written with the model's own argument names and units. Paths are relative to this file,
+# each under a `location` key. What isn't set here (mineral rates, for one) is the pinned model's default.
+# The command checks the whole file before it runs anything, and lists every problem under its key
+# (e.g. `doses.second: dose starting at hour 36.1 ... doesn't fall on steps of dt=900.0 s`). C-Star runs
+# the same file; the model ignores C-Star's own keys (schema_version, state, baseline, ...), and C-Star
+# ignores `output`.
 
 application: carbonate_process_model
 name: brucite-slurry-roms-column
@@ -77,5 +81,5 @@ particles:                        # SizeResolvedParticles(...)
         k_n25: 0.0
         e_n: 0.0
 
-output:
-  location: output/brucite_slurry_column.nc
+output:                           # optional: without it, <name>.nc beside this file. C-Star writes to its own
+  location: output/brucite_slurry_column.nc   # step directory instead.

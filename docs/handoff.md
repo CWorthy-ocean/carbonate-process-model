@@ -792,8 +792,20 @@ python -m carbonate_process_model.blueprint examples/blueprint/brucite_slurry_co
 A blueprint is a YAML file that says everything about the run, in the style of C-Star's. A `box` section runs the box; a
 `column` section runs the column. The [box blueprint](../examples/blueprint/brucite_slurry_box.yaml) is the README's brucite
 slurry run. The [column blueprint](../examples/blueprint/brucite_slurry_column.yaml) reproduces the `brucite_slurry_realistic`
-movie's run exactly. Copy one and edit it to make a new run. The output is NetCDF. Totals such as `uptake` are per m³ for the
-box and per m² for the column; each variable's `units` says which.
+movie's run exactly. Copy one and edit it to make a new run. The output is NetCDF, written to `output.location`, or without an
+`output` section to `<name>.nc` beside the blueprint. Totals such as `uptake` are per m³ for the box and per m² for the column; each
+variable's `units` says which.
+
+Before it runs anything, the command checks the whole blueprint and lists every problem under the key it is at, such as
+`run.windd: not an argument of CarbonateColumnModel.run; did you mean 'wind'?`. It finds misspelled entries, doses off the time step,
+a `days` that isn't a whole number of steps, blank mineral constants, a changed input file, an engine whose package isn't installed,
+and numbers that YAML reads as text: it reads `975e-6` as text, so write `9.75e-4`. From Python, `check_blueprint(blueprint, folder)`
+returns that list and runs nothing, and `simulate(blueprint, folder)` returns the run's Dataset without writing it.
+
+C-Star can run the same file, as an experimental application. It clones the model at `code.commit`, checks the blueprint before its
+job queues, runs it with `simulate`, and writes the output into its own step directory, so it ignores `output`. The model ignores
+C-Star's own top-level keys, `C_STAR_KEYS` in `blueprint.py` (`schema_version`, `state`, `baseline` and others). Keep every file path
+under a `location` key: C-Star resolves those against the blueprint's folder, and no other.
 
 ### Run 6: hourly forcing
 

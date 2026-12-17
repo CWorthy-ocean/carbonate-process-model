@@ -49,6 +49,9 @@ ROMS_VARIABLES = {"dic": ("DIC",), "alk": ("ALK",), "temp": ("temp",), "sal": ("
                   "sio3": ("SiO3",), "kz": ("Aks", "Akt"), "mixed_layer_depth": ("hbls",)}
 
 
+_INDEX_NAMES = {"xi_rho": "xi", "eta_rho": "eta"}  # load_roms_column's argument for each dimension; else `record`
+
+
 def load_roms_column(path: str | Path | xr.Dataset, xi: int = 0, eta: int = 0, record: int = 0,
                      max_depth: float | None = None) -> xr.Dataset:
     """One water column of ucla-roms output with MARBL, at one time: constant in time.
@@ -89,7 +92,13 @@ def load_roms_column(path: str | Path | xr.Dataset, xi: int = 0, eta: int = 0, r
         if missing:
             raise ValueError(f"the ROMS file lacks {missing}.")
         times = {d: record for d in ds["temp"].dims if d not in ("xi_rho", "eta_rho", "s_rho")}
-        here = ds.isel({"xi_rho": xi, "eta_rho": eta, **times}, missing_dims="ignore")
+        wanted = {d: i for d, i in {"xi_rho": xi, "eta_rho": eta, **times}.items() if d in ds.dims}
+        outside = [f"{_INDEX_NAMES.get(d, 'record')}={i}" for d, i in wanted.items() if not -ds.sizes[d] <= i < ds.sizes[d]]
+        if outside:
+            sizes = ", ".join(f"{d} {ds.sizes[d]}" for d in wanted)
+            where = "the Dataset" if isinstance(path, xr.Dataset) else str(path)
+            raise ValueError(f"{', '.join(outside)} is outside {where}, which has {sizes} (indices count from 0).")
+        here = ds.isel(wanted)
         if "mask_rho" in here and float(here.mask_rho) == 0.0:
             raise ValueError(f"xi={xi}, eta={eta} is land.")
         h, zeta = float(here.h), float(here.zeta) if "zeta" in here else 0.0
